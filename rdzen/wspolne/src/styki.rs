@@ -268,6 +268,13 @@ pub enum BladPlikow {
     ZlySpis,
     #[error("błąd dysku: {0}")]
     Dysk(String),
+    #[error("„{0}” jest tylko w chmurze, najpierw pobierz go na ten komputer")]
+    Chmura(String),
+    #[error("„{0}” ciągle się zmienia, więc nie da się go wysłać")]
+    Zmienia(String),
+    /// Odbiorca zgodził się na mniejszą paczkę, niż jest teraz.
+    #[error("pliki urosły po zapowiedzi, więc trzeba je wysłać jeszcze raz")]
+    Wieksza,
 }
 
 // ---------------------------------------------------------------- Claude

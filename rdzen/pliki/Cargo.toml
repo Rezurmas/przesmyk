@@ -9,15 +9,23 @@ publish.workspace = true
 anyhow.workspace = true
 async-trait.workspace = true
 blake3.workspace = true
-bytes.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-thiserror.workspace = true
 tokio.workspace = true
 tokio-util.workspace = true
 tracing.workspace = true
 wspolne.workspace = true
 zstd.workspace = true
+
+[dependencies.windows-sys]
+workspace = true
+features = [
+  "Win32_Foundation", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_Power", "Win32_System_SystemServices",
+  "Win32_System_Threading",
+]
+
+[dev-dependencies]
+rand.workspace = true
 
 [lints]
 workspace = true
