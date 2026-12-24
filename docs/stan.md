@@ -31,10 +31,10 @@ Każdy warunek przyjęcia ma tu jeden wiersz. **Tak** znaczy: jest polecenie, kt
 |---|---|---|
 | Główne okno wygląda jak makieta, ze wszystkimi ekranami | tak | `node narzedzia/sprawdz-okno.mjs`: 40 ekranów w dwóch wysokościach, także z bardzo długim i złośliwym imieniem. Prawdziwe okno obejrzane na jednym ekranie bez powiększenia |
 | Dwa programy poznają się i rozmawiają przez swoje okna | częściowo | ręczna próba 24.12.2026 na jednym komputerze, przez publiczne przekaźniki: poznanie po kodzie, pytanie, odpowiedź wpisana ręcznie, wstrzymanie, wznowienie i ponowne połączenie po starcie. Potem pliki: film 60 MB z postępem w obu oknach, folder, zgoda i odmowa na karcie, wiadomość o odmowie u nadawcy i folder z odebranymi plikami. Kliknięcia wysyłał skrypt. Bez dwóch domów |
-| Przejście przy brzegu ekranu i karta | częściowo | `node narzedzia/sprawdz-przejscie.mjs`: 15 scen na udawanym zegarze, z prawej i z lewej strony, bez ruchu i bez karty graficznej. Rozłożona karta różni się od narysowanej o najwyżej 5 pikseli o niewidoczny odcień. Ręczna próba dwóch programów na jednym ekranie: okna stają przy właściwych brzegach i wracają poza ekran, karta staje w wyliczonym miejscu z właściwą treścią, miejsce obok niej należy do programu pod spodem, a klawiatura zostaje tam, gdzie była. Samego lotu w prawdziwym programie nikt jeszcze nie oglądał, a „Odpisz” nacisnął skrypt, nie myszka. Bez drugiego monitora, powiększenia ekranu i gier na pełnym ekranie |
+| Przejście przy brzegu ekranu i karta | częściowo | `node narzedzia/sprawdz-przejscie.mjs`: 15 scen na udawanym zegarze, z prawej i z lewej strony, bez ruchu i bez karty graficznej. Rozłożona karta różni się od narysowanej o najwyżej 5 pikseli o niewidoczny odcień. Ręczna próba dwóch programów na jednym ekranie: okna stają przy właściwych brzegach i wracają poza ekran, karta staje w wyliczonym miejscu z właściwą treścią, miejsce obok niej należy do programu pod spodem, a klawiatura zostaje tam, gdzie była. Sam lot sfotografowany w dwóch prawdziwych programach, po jednym przy każdym brzegu: pytanie i odpowiedź składają się w kopertę, przechodzą przez koronkę i rozkładają się po drugiej stronie, bez zgubionych klatek. „Odpisz” nacisnął skrypt, nie myszka. Bez drugiego monitora, powiększenia ekranu i gier na pełnym ekranie |
 | Przypadkowe kliknięcie w wysuwającą się kartę nic nie robi | częściowo | ta sama próba: pierwsze pół sekundy nie liczy się, a potem przycisk wysyła dokładnie jedno polecenie. Wybór rozmowy na karcie nie był klikany w prawdziwym programie |
 | Da się obsłużyć samą klawiaturą | nie | |
-| Ruch nigdy nie wstrzymuje doręczenia | nie | |
+| Ruch nigdy nie wstrzymuje doręczenia | częściowo | ta sama próba lotu: odpowiedź była u Claude'a po 14 ms, a koperta leciała jeszcze ponad sekundę. Silnik najpierw wysyła list, a dopiero potem mówi o locie |
 | 60 Hz i drugi monitor | nie | potrzebny inny monitor |
 
 ## Etap 4. Pliki
@@ -63,7 +63,7 @@ To jeszcze nie są warunki przyjęcia, tylko próby pojedynczych części, 24.12
 
 | Część | Wynik | Czego w tych próbach nie ma |
 |---|---|---|
-| Serce programu (`silnik`) | 74 z 74 | prawdziwej sieci, plików i Claude'a: są udawane |
+| Serce programu (`silnik`) | 75 z 75 | prawdziwej sieci, plików i Claude'a: są udawane |
 | Zapis na dysku (`baza`) | 11 z 11 | zabijania programu w losowych chwilach. To sprawdza paczka `proby` |
 | Łączenie (`siec`) | 60 z 60 | prawdziwych routerów, kart sieciowych i prawdziwego uśpienia |
 | Przesyłanie plików (`pliki`) | 55 z 55 | prawdziwej sieci: łącze jest udawane. Z prawdziwą siecią sprawdza to `przesylka` w paczce `proby` |

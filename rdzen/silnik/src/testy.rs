@@ -1761,6 +1761,18 @@ async fn zatrzymaj_z_karty() {
     s.przerwano(1).await;
 }
 
+/// Pasek składa kartę w kopertę tylko wtedy, gdy najpierw usłyszy, że karta schodzi, a zaraz potem, że list leci.
+#[tokio::test(flavor = "multi_thread")]
+async fn odpowiedz_z_karty_sklada_sie_w_koperte() {
+    let mut s = Swiat::nowy().await;
+    s.pyta(OLA, "kiedy wysyłka?").await;
+    let x = s.sprawa(TypSprawy::Pytanie).await;
+    assert!(matches!(s.ruch.recv().await, Some(Ruch::List { kierunek: Kierunek::Od, .. })));
+    assert!(s.zrob(Polecenie::Odpisz { sprawa: x.id, tekst: "jutro".into() }).await.blad.is_none());
+    assert_eq!(s.ruch.recv().await, Some(Ruch::Schowaj));
+    assert!(matches!(s.ruch.recv().await, Some(Ruch::List { kierunek: Kierunek::Do, .. })));
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn koperta_wychodzi_raz_i_tkwi_poza_zasiegiem() {
     let mut s = Swiat::nowy().await;

@@ -589,6 +589,10 @@ impl Watek {
                 u.zdarzenie(Zdarzenie::Wyslany { osoba, nr: list.nr, wynik });
             });
         }
+        if !przeloty.is_empty() {
+            // Karta, na której człowiek odpowiedział, sama składa się w kopertę, więc musi zejść przed odlotem
+            self.odswiez_karte();
+        }
         for karta in przeloty {
             self.przelot(osoba, Kierunek::Do, karta, None, None);
         }
