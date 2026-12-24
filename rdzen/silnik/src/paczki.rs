@@ -365,9 +365,9 @@ impl Watek {
             match (p.kierunek, p.stan) {
                 (Kierunek::Od, StanPaczki::Leci) => {
                     let nr = p.co.nr;
-                    if let Err(e) = pliki.przyjmij(klucz, p.co, cel).await {
-                        self.transakcja(|k| k.przyjeta(nr, Err(e)));
-                    }
+                    // Zamknięcie mogło nastąpić między zapisem zgody a wysłaniem decyzji.
+                    let wynik = pliki.przyjmij(klucz, p.co, cel).await;
+                    self.transakcja(|k| k.przyjeta(nr, wynik));
                 }
                 (Kierunek::Do, StanPaczki::Spis) => self.wykonaj(Skutek::Spisz { nr: p.co.nr, zrodla: p.sciezki }),
                 _ => {}

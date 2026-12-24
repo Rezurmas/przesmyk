@@ -84,6 +84,7 @@ impl Siec for FSiec {
 
 #[derive(Default)]
 struct FPliki {
+    wstrzymaj_przyjecie: AtomicBool,
     brama: Mutex<Option<Arc<tokio::sync::Semaphore>>>,
     bajty: Mutex<u64>,
     przyjete: Mutex<Vec<Paczka>>,
@@ -115,6 +116,9 @@ impl Pliki for FPliki {
     }
     async fn przyjmij(&self, _: Klucz, co: Paczka, _: PathBuf) -> Result<(), BladPlikow> {
         self.przyjete.lock().unwrap().push(co);
+        if self.wstrzymaj_przyjecie.load(Ordering::SeqCst) {
+            std::future::pending::<()>().await;
+        }
         Ok(())
     }
     async fn strumien(&self, _: Klucz, _: Strumien) {}
@@ -1300,6 +1304,20 @@ async fn dwanascie_paczek_zostawia_miejsce_na_dane() {
     assert!((1..=3).contains(&zaczete), "za dużo zajętych strumieni sterujących: {zaczete}");
     s.az("wszystkie pliki wyszły", |st| st.ludzie[0].kolejka.is_empty()).await;
     assert_eq!(s.pliki.wyslane.lock().unwrap().iter().copied().collect::<HashSet<_>>(), numery);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn wznowienie_powtarza_zgode_na_paczke() {
+    let s = Swiat::nowy().await;
+    s.pliki.wstrzymaj_przyjecie.store(true, Ordering::SeqCst);
+    let p = paczka(2000);
+    s.list(OLA, p.nr, 1, Tresc::Paczka(p.clone())).await.unwrap();
+    s.chwila().await;
+    assert_eq!(s.pliki.przyjete.lock().unwrap().len(), 1);
+    assert_eq!(s.ile_wyslano(decyzja(p.nr, DecyzjaPaczki::Przyjeta)), 0);
+    let mut s = s.restart().await;
+    s.polacz(OLA).await;
+    s.wyslano("zgoda po ponownym uruchomieniu", decyzja(p.nr, DecyzjaPaczki::Przyjeta)).await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
