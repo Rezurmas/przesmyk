@@ -59,7 +59,9 @@ $dziennik = Join-Path ([IO.Path]::GetTempPath()) 'przesmyk-instalator.txt'
 $cicho = '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/LOG=`"$dziennik`""
 $zle = 0
 
-function Sprawdz([string]$co, $dobrze) {
+# PowerShell bierze polskie cudzysłowy za zwykłe i potrafi rozciąć nimi napis. Dlatego nadmiar parametrów ma być błędem.
+function Sprawdz {
+    [CmdletBinding()] param([string]$co, $dobrze)
     if ($dobrze) { Write-Host "  dobrze: $co" } else { $script:zle++; Write-Host "  ŹLE: $co" }
 }
 
@@ -191,7 +193,7 @@ public struct Punkt { public int X, Y; }
     # Przy powiększeniu 100% naciska klawisze, a przy większych klika prawdziwą myszą
     function Nacisnij([string]$czyje, [string]$napis, [string]$klawisz) {
         $p = Znajdz $czyje $napis
-        Sprawdz "jest przycisk „$napis”" $p
+        Sprawdz "jest przycisk $napis" $p
         if (-not $p) { return }
         Sprawdz 'okno dało się wysunąć na wierzch' $powloka.AppActivate($p.Current.ProcessId)
         Start-Sleep -Milliseconds 300
