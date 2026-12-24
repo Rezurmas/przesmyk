@@ -3,10 +3,11 @@
 #   pwsh instalator/sprawdz.ps1 <instalator>                 na koncie, które uruchomiło skrypt
 #   pwsh instalator/sprawdz.ps1 <instalator> -NoweKonto      na nowym koncie bez praw administratora
 #   pwsh instalator/sprawdz.ps1 <instalator> -Okna <folder>  przez okna jak człowiek, z obrazkami, przy powiększeniu 100, 125 i 150%
+#   pwsh instalator/sprawdz.ps1 <instalator> -Podpis <kto>   to samo co pierwsze, a na każdym pliku musi być ważny podpis tej osoby lub firmy
 #
 # Naprawdę instaluje Przesmyk i kasuje jego dane, dlatego działa tylko na jednorazowym Windowsie GitHuba.
 #Requires -Version 7.4
-param([Parameter(Mandatory)][string]$Instalator, [switch]$NoweKonto, [string]$Okna)
+param([Parameter(Mandatory)][string]$Instalator, [switch]$NoweKonto, [string]$Okna, [string]$Podpis)
 
 $ErrorActionPreference = 'Stop'
 if ($env:GITHUB_ACTIONS -ne 'true') { throw 'Ten skrypt kasuje Przesmyk razem z danymi, więc poza GitHubem nic nie robi.' }
@@ -297,6 +298,14 @@ else {
     Sprawdz 'instalator skończył bez błędu' ((Uruchom $Instalator $cicho) -eq 0)
     Sprawdz 'zainstalował się bez praw administratora' (Select-String -Path $dziennik -SimpleMatch 'Administrative install mode: No' -Quiet)
     foreach ($p in 'przesmyk.exe', 'przesmyk-mcp.exe', 'LICENCJE.txt') { Sprawdz "jest $p" (Test-Path "$app\$p") }
+    if ($Podpis) {
+        foreach ($p in $Instalator, $program, $mcp, "$app\unins000.exe") {
+            $s = Get-AuthenticodeSignature $p
+            $kto = if ($s.SignerCertificate) { $s.SignerCertificate.GetNameInfo('SimpleName', $false) } else { 'nikt' }
+            $kiedy = if ($s.TimeStamperCertificate) { 'jest znacznik czasu' } else { 'NIE MA znacznika czasu' }
+            Sprawdz "$(Split-Path $p -Leaf) podpisał: $kto, $kiedy, $($s.StatusMessage)" ($s.Status -eq 'Valid' -and $kto -ceq $Podpis -and $s.TimeStamperCertificate)
+        }
+    }
     Sprawdz 'wszystko jest w folderze tego konta' $app.StartsWith("$folderKonta\", 'OrdinalIgnoreCase')
     # WScript.Shell gubi polskie litery w ścieżkach, a ten składnik nie
     $lnk = (New-Object -ComObject Shell.Application).Namespace((Split-Path $skrot)).ParseName((Split-Path $skrot -Leaf))

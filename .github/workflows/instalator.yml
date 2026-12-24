@@ -60,9 +60,9 @@ jobs:
             target/release
           key: wydanie-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'instalator/zbuduj.ps1') }}
 
-      - name: Zbuduj program i instalator
-        id: budowa
-        run: ./instalator/zbuduj.ps1
+      - name: Zbuduj program
+        id: program
+        run: ./instalator/zbuduj.ps1 -Krok pliki
         timeout-minutes: 45
 
       - name: Zapamiętaj zbudowane biblioteki
@@ -75,8 +75,26 @@ jobs:
             target/release
           key: ${{ steps.biblioteki.outputs.cache-primary-key }}
 
+      # Próbny certyfikat uznaje tylko ta jednorazowa maszyna. Dzięki niemu podpisywanie sprawdza każda zmiana, a nie dopiero wydanie.
+      - name: Podpisz program na próbę
+        if: github.ref_type != 'tag'
+        run: ./instalator/podpisz-na-probe.ps1 target/instalator/pliki/*.exe target/instalator/pliki/uninst-*.e32
+        timeout-minutes: 5
+
+      - name: Złóż instalator
+        id: budowa
+        run: ./instalator/zbuduj.ps1 -Krok instalator
+        timeout-minutes: 5
+
+      - name: Podpisz instalator na próbę
+        if: github.ref_type != 'tag'
+        run: ./instalator/podpisz-na-probe.ps1 target/instalator/Przesmyk-instalator.exe
+        timeout-minutes: 5
+
       - name: Zainstaluj, zaktualizuj i odinstaluj
-        run: ./instalator/sprawdz.ps1 target/instalator/Przesmyk-instalator.exe
+        env:
+          PODPIS: ${{ github.ref_type != 'tag' && 'Przesmyk na próbę' || '' }}
+        run: ./instalator/sprawdz.ps1 target/instalator/Przesmyk-instalator.exe -Podpis $env:PODPIS
         timeout-minutes: 10
 
       # Następne sprawdzenia nie czekają na wynik poprzednich, żeby jedno uruchomienie pokazało wszystkie kłopoty

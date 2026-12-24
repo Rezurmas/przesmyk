@@ -51,6 +51,13 @@ WizardImageBackColor=#F7F5EF
 WizardSmallImageFile=ikona.png
 WizardSmallImageBackColor=none
 
+#ifdef Podpisany
+; Ten sam podpis dostają odinstalowanie i kopie, które instalator robi z siebie w czasie pracy. Niepodpisane kopie Windows potrafi zablokować.
+; Pierwsze składanie zostawia je w pliku uninst-*.e32 i się przerywa, a następne bierze ten plik już podpisany.
+SignedUninstaller=yes
+SignedUninstallerDir={#Pliki}
+#endif
+
 [Languages]
 Name: "pl"; MessagesFile: "compiler:Languages\Polish.isl"
 
