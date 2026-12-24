@@ -920,8 +920,8 @@ async fn zamkniecie_rozmowy_oddaje_pytanie_czlowiekowi() {
     s.klod.zamkniete.store(true, Ordering::SeqCst);
     let x = s.sprawa(TypSprawy::Pytanie).await;
     s.zrob(Polecenie::Tak { sprawa: x.id }).await;
-    s.az("rozmowa znika z listy", |s| s.rozmowy.is_empty()).await;
-    assert!(s.sprawa(TypSprawy::Pytanie).await.pod.unwrap().contains("zanim Claude to przeczytał"));
+    let wraca = |s: &StanOkna| s.czeka.iter().any(|x| x.pod.as_ref().is_some_and(|p| p.contains("zanim Claude to przeczytał")));
+    s.az("rozmowa znika, a pytanie wraca", |s| s.rozmowy.is_empty() && wraca(s)).await;
 }
 
 #[tokio::test(flavor = "multi_thread")]

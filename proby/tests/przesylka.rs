@@ -121,7 +121,10 @@ async fn odmowa_i_zgoda_czlowieka() {
     tokio::join!(a.c.zamknij(), b.c.zamknij());
 }
 
-/// Program drugiej osoby znika w połowie pliku i wraca. Plik idzie dalej od tego miejsca.
+/// Tyle postępu może przepaść razem z programem: cztery kawałki, które dopiero leciały i nie były jeszcze na dysku.
+const W_LOCIE: u64 = 4 * (4 << 20);
+
+/// Program drugiej osoby znika w połowie pliku i wraca. Plik idzie dalej od tego, co było już na dysku.
 #[tokio::test(flavor = "multi_thread")]
 async fn wylaczony_w_polowie_wraca_do_tego_samego_miejsca() {
     let s = Swiat::nowy().await;
@@ -140,7 +143,7 @@ async fn wylaczony_w_polowie_wraca_do_tego_samego_miejsca() {
     let b = komputer(&s, "Bartek").await;
     let t = Instant::now();
     let po = b.az("plik idzie dalej", |s| zrobione(s) > 0).await;
-    assert!(zrobione(&po) >= 60_000_000, "zaczął od {} B, a przed zamknięciem było {przed} B", zrobione(&po));
+    assert!(zrobione(&po) + W_LOCIE >= 60_000_000, "zaczął od {} B, a przed zamknięciem było {przed} B", zrobione(&po));
     let gotowy = od_oli(&b).join("film.mkv");
     az_jest("plik po powrocie", || gotowy.exists()).await;
     println!("reszta po powrocie: {:?}", t.elapsed());

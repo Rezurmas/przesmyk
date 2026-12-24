@@ -70,6 +70,13 @@ const kolej = SCENY.slice(); await Promise.all(Array.from({ length: 5 }, async (
   const potem = await jazda(PO_SOBIE, 5000); if (!(Math.abs(potem.at(-1) - 124) < 1)) zle('jazda: po pierwszej paczce nie widać drugiej');
   if (Math.max(...potem.slice(2500 * 60 / 1000, 2600 * 60 / 1000)) < 290) zle('jazda: „Doszło w całości” gaśnie, bo ruszyła inna paczka');
   const kolejno = napisy(await jazda(PO_SOBIE, 5000, NAPIS)); if (kolejno !== '90% | Doszło w całości | 50%') zle(`jazda: przy drugiej paczce miga stary napis: ${kolejno}`);
+  // Koniec widać zawsze: także małego pliku, który cały doszedł, gdy na kartce był jeszcze poprzedni, i wielkiego, który sprawdza się dłużej, niż czeka kartka
+  for (const [opis, zdarzenia, ma] of [
+    ['mały plik po poprzednim', [[0, plik(.5)], [300, plik(1)], [1500, plik(.1, { nr: 'b2' })], [1800, plik(.8, { nr: 'b2' })], [1900, plik(1, { nr: 'b2' })]], '50% | Doszło w całości | Doszło w całości'],
+    ['długie sprawdzanie', [[0, plik(.5)], [300, plik(.99)], [9500, plik(1)]], '50% | 99% | Doszło w całości'],
+  ]) { const n = napisy(await jazda(zdarzenia, 12000, NAPIS)); if (n !== ma) zle(`jazda, ${opis}: jest „${n}”`); }
+  // Gdy z drugiego brzegu przychodzi karta, napis pliku nie zostaje obok niej
+  const bok = await jazda([[0, plik(.34)], [600, list('od', 'pelne', { strona: 'lewa', karta: { ...PYTANIE, strona: 'lewa' } })]], 2600, NAPIS); if (bok.at(-1)) zle(`jazda: obok karty z drugiego brzegu został napis „${bok.at(-1)}”`);
   // Koniec tej, którą widać, nie ginie pod postępem innej, gdy oba czekają na koniec lotu listu
   for (const [k1, k2] of [[700, 800], [800, 700]]) {
     const n = napisy(await jazda([[0, plik(.9)], [600, list('do', 'zwykle')], ...[[k1, plik(1)], [k2, plik(.5, { nr: 'b2' })]].sort((a, b) => a[0] - b[0])], 4000, NAPIS)); if (n !== '90% | Doszło w całości') zle(`jazda: koniec paczki zginął w kolejce: ${n}`);
@@ -91,7 +98,7 @@ for (const dpr of [1, 1.5]) {
   await b.js("document.getElementById('karta').classList.remove('czeka');for(const e of [document,document.getElementById('karta')])0;await __dalej(50)");
   for (const c of [a, b]) await c.js("document.documentElement.style.background='#445'"); const [x, y] = [await a.zdjecie(), await b.zdjecie()];
   const r = await a.js(`const o=async(d)=>{const i=await createImageBitmap(await(await fetch(d)).blob());const c=new OffscreenCanvas(i.width,i.height).getContext('2d');c.drawImage(i,0,0);return c};`.replace('await(await fetch(d)).blob()', "new Blob([Uint8Array.from(atob(d),(z)=>z.charCodeAt(0))],{type:'image/png'})") + `const A=await o('${x}'),B=await o('${y}'),k=${dpr},m=Math.ceil(14*k),w=352*k-2*m,h=208*k-2*m,p=A.getImageData(120*k+m,256*k+m,w,h).data,q=B.getImageData(m,m,w,h).data;let n=0,d=0;for(let i=0;i<p.length;i+=4){const r=Math.max(Math.abs(p[i]-q[i]),Math.abs(p[i+1]-q[i+1]),Math.abs(p[i+2]-q[i+2]));if(r){n++;d=Math.max(d,r)}}return [n,d]`);
-  if (r[1] > 24) zle(`karta różni się od rysunku przy ${dpr}: ${r[0]} pikseli, najwięcej o ${r[1]}`); else console.log(`przekazanie karty przy powiększeniu ${dpr}: różnych pikseli ${r[0]}, najwięcej o ${r[1]}`);
+  if (r[1] > 24) { zle(`karta różni się od rysunku przy ${dpr}: ${r[0]} pikseli, najwięcej o ${r[1]}`); if (OBRAZKI) for (const [n, d] of [['rysunek', x], ['karta', y]]) writeFileSync(join(OBRAZKI, `roznica-${dpr}-${n}.png`), Buffer.from(d, 'base64')); } else console.log(`przekazanie karty przy powiększeniu ${dpr}: różnych pikseli ${r[0]}, najwięcej o ${r[1]}`);
 
   // Następna sprawa wchodzi pod ten sam przycisk bez chowania karty.
   const druga = { ...p.karta, przyciski: [g('Odbierz', tak(8)), g('Odrzuć', nie(8))] };

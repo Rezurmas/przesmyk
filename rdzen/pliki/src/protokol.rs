@@ -79,7 +79,10 @@ async fn blok(r: &mut Czytaj, najwyzej: usize) -> io::Result<Vec<u8>> {
 pub async fn dokladnie(r: &mut Czytaj, n: usize, mut doszlo: impl FnMut(usize)) -> io::Result<Vec<u8>> {
     let mut b = Vec::with_capacity(n.min(1 << 20));
     let mut r = r.take(n as u64);
-    while r.read_buf(&mut b).await? > 0 {
+    while b.len() < n {
+        if r.read_buf(&mut b).await? == 0 {
+            break;
+        }
         doszlo(b.len());
     }
     if b.len() == n { Ok(b) } else { Err(io::ErrorKind::UnexpectedEof.into()) }

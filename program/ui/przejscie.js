@@ -29,15 +29,16 @@
   const przerwa = (ms) => pilne() ? Promise.resolve() : new Promise((ok) => { const c = setTimeout(ok, ms); obudz = () => { clearTimeout(c); ok(); }; });
 
   // ---------- okno ----------
+  function czysto() { clearTimeout(plik?.cisza); Ruch.reset(); etykieta.style.opacity = 0; lezaca = null; plik = null; uchylone = false; }
   async function stan(s, kod) {
-    if (strona && strona !== s) { podnies(); clearTimeout(plik?.cisza); Ruch.reset(); lezaca = null; plik = null; uchylone = false; rysuj(); }
+    if (strona && strona !== s) { podnies(); czysto(); rysuj(); }
     strona = s; Ruch.scr[0].side = s === 'lewa' ? -1 : 1; document.body.classList.toggle('lewa', s === 'lewa');
     if (papier && kod) Ruch.motyw(0, Znaki.cechy(kod));
     await invoke('pasek', { strona: s }); await klatka(); if (papier) Kartka.zmierz();
   }
   async function odejdz() {
     if (!strona || lezaca || uchylone || plik) return;
-    Ruch.reset(); etykieta.style.opacity = 0; rysuj(); await klatka(); await klatka(); // najpierw czysty obraz, bo to on pokaże się następnym razem
+    czysto(); rysuj(); await klatka(); await klatka(); // najpierw czysty obraz, bo to on pokaże się następnym razem
     if (kolej.length) return; strona = null; await invoke('pasek', { strona: null });
   }
 
@@ -142,7 +143,7 @@
     async plik(r) {
       const od = r.kierunek === 'od', f = r.czesc, koniec = f >= 1;
       // Naraz idzie kilka paczek, a kartka jest jedna: zostaje przy swojej, dopóki ta nie dojdzie albo nie stanie
-      if (plik ? plik.nr !== r.nr : koniec) return;
+      if (plik && plik.nr !== r.nr) return;
       if (lezaca) return koniec ? GRA.plik_stanal() : undefined;
       clearTimeout(plik?.cisza); etykieta.textContent = koniec ? (od ? 'Doszło w całości' : 'Wysłane w całości') : `${Math.floor(f * 100)}%${r.napis ? ', ' + r.napis : ''}`;
       if (!plik) {
@@ -190,7 +191,7 @@
       while (kolej.length) {
         const r = kolej.shift(); if (r.co === 'list' && !r.karta.przyciski.length && performance.now() - r.o > 4000) { await GRA.domknij(); continue; }
         if (plik && r.co !== 'plik') plik.jazda = null;
-        try { await GRA[r.co]?.(r); } catch (e) { console.error(e); Ruch.reset(); lezaca = null; plik = null; uchylone = false; klikalna(null, null, false); }
+        try { await GRA[r.co]?.(r); } catch (e) { console.error(e); czysto(); klikalna(null, null, false); }
       }
       await odejdz(); if (!kolej.length) break;
     }
