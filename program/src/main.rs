@@ -91,12 +91,13 @@ fn uruchom() -> Result<()> {
             let app = app.handle();
             let ikona = zegar::postaw(app, &calosc.silnik)?;
             let glowne = okno::utworz(app, &profil)?;
-            if !cicho {
-                okno::pokaz(&glowne);
-            }
             // Bez przejścia listy dochodzą tak samo, tylko ich nie widać przy brzegu ekranu
             if let Err(e) = przejscie::utworz(app, &profil) {
                 tracing::warn!(blad = %e, "nie ma okna przejścia");
+            }
+            // Na końcu, bo tworzenie pozostałych okien zatrzymuje na chwilę to, które już widać
+            if !cicho {
+                okno::pokaz(&glowne);
             }
             podlacz(app, calosc, wyjscia, ikona, profil.nazwa.clone());
             Ok(())

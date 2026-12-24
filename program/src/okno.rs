@@ -6,6 +6,14 @@ use serde::Serialize;
 use silnik::Silnik;
 use tauri::{AppHandle, Monitor, PhysicalPosition, PhysicalRect, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 use tokio::sync::watch;
+use windows_sys::Win32::{
+    Foundation::{HWND, LPARAM, LRESULT, WPARAM},
+    UI::{
+        Input::KeyboardAndMouse::{INPUT, INPUT_MOUSE, SendInput},
+        Shell::{DefSubclassProc, SetWindowSubclass},
+        WindowsAndMessaging::{SC_KEYMENU, SetForegroundWindow, WM_SYSCOMMAND},
+    },
+};
 use wspolne::{
     kod::{self, Podpowiedz},
     okno::{Polecenie, StanOkna, Wynik},
@@ -84,6 +92,8 @@ pub fn utworz(app: &AppHandle, profil: &Profil) -> tauri::Result<WebviewWindow> 
         .on_navigation(|u| u.host_str() == Some("tauri.localhost"))
         .build()?;
     upuszczanie::przyjmuj(&o)?;
+    // SAFETY: jesteśmy w wątku tego okna, a funkcja żyje tak długo jak program
+    unsafe { SetWindowSubclass(o.hwnd()?.0 as _, Some(bez_menu), 1, 0) };
     if let Some((miejsce, _)) = rog {
         postaw(&o, miejsce)?;
     }
@@ -94,6 +104,29 @@ pub fn utworz(app: &AppHandle, profil: &Profil) -> tauri::Result<WebviewWindow> 
 fn postaw(o: &WebviewWindow, miejsce: PhysicalPosition<i32>) -> tauri::Result<()> {
     let (ramka, srodek) = (o.outer_position()?, o.inner_position()?);
     o.set_position(PhysicalPosition::new(miejsce.x + ramka.x - srodek.x, miejsce.y + ramka.y - srodek.y))
+}
+
+/// Sam Alt otwiera w Windows menu okna. U nas nie byłoby go widać, a cały program stałby do następnego kliknięcia.
+/// Alt ze spacją przychodzi z kodem spacji i działa jak wszędzie.
+unsafe extern "system" fn bez_menu(h: HWND, co: u32, w: WPARAM, l: LPARAM, _: usize, _: usize) -> LRESULT {
+    if co == WM_SYSCOMMAND && w & 0xFFF0 == SC_KEYMENU as usize && l == 0 {
+        return 0;
+    }
+    // SAFETY: to samo wywołanie, które dostaliśmy od Windows
+    unsafe { DefSubclassProc(h, co, w, l) }
+}
+
+/// Windows wpuszcza na wierzch tylko program, który ostatni dostał coś od klawiatury albo myszy.
+/// `set_focus` z biblioteki naciska w tym celu Alt, a ten trafia do programu, w którym człowiek właśnie pracuje.
+/// Puste zdarzenie myszy daje to samo prawo i niczego nie rusza.
+fn na_wierzch(o: &WebviewWindow) {
+    let Ok(h) = o.hwnd() else { return };
+    let puste = INPUT { r#type: INPUT_MOUSE, ..Default::default() };
+    // SAFETY: jedno zdarzenie podanej wielkości i uchwyt naszego okna
+    unsafe {
+        SendInput(1, &puste, size_of::<INPUT>() as i32);
+        SetForegroundWindow(h.0 as _);
+    }
 }
 
 /// Okno zostaje tam, gdzie człowiek je przesunął, chyba że tego ekranu już nie ma.
@@ -111,14 +144,38 @@ pub fn pokaz(o: &WebviewWindow) {
         let _ = postaw(o, miejsce);
     }
     let _ = o.show();
-    let _ = o.set_focus();
+    // Ta sama kolejka co `show`, więc okno jest już wtedy na ekranie
+    let to = o.clone();
+    let _ = o.run_on_main_thread(move || na_wierzch(&to));
 }
 
 #[cfg(test)]
 mod proby {
+    use std::ptr::{null, null_mut};
+
     use tauri::PhysicalSize;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{CreateWindowExW, DestroyWindow, SendMessageW};
 
     use super::*;
+
+    /// Windows, gdy dostanie sam Alt, zatrzymuje cały program w menu, którego nie widać.
+    #[test]
+    fn sam_alt_nie_dochodzi_do_windows() {
+        unsafe extern "system" fn pod_spodem(h: HWND, co: u32, w: WPARAM, l: LPARAM, _: usize, _: usize) -> LRESULT {
+            if co == WM_SYSCOMMAND { 7 } else { unsafe { DefSubclassProc(h, co, w, l) } }
+        }
+        let klasa: Vec<u16> = "STATIC\0".encode_utf16().collect();
+        // SAFETY: niewidoczne okno tej próby, używane i zamykane w jednym wątku
+        unsafe {
+            let h = CreateWindowExW(0, klasa.as_ptr(), null(), 0, 0, 0, 9, 9, null_mut(), null_mut(), null_mut(), null());
+            assert!(!h.is_null());
+            SetWindowSubclass(h, Some(pod_spodem), 1, 0);
+            SetWindowSubclass(h, Some(bez_menu), 2, 0);
+            let z_kodem = |l| SendMessageW(h, WM_SYSCOMMAND, SC_KEYMENU as usize, l);
+            assert_eq!((z_kodem(0), z_kodem(b' ' as isize)), (0, 7));
+            DestroyWindow(h);
+        }
+    }
 
     #[test]
     fn staje_przy_zegarze_i_miesci_sie_na_ekranie() {
