@@ -25,4 +25,4 @@ Na końcu w Settings, Pages wpisać domenę w pole Custom domain i zaznaczyć En
 
 - Folder `prywatne/` zostaje poza repozytorium. Pilnuje tego `.gitignore`.
 - `node narzedzia/sprawdz-strone.mjs` musi kończyć się słowami „Wszystko w porządku”.
-- Strona nie ma jeszcze przycisku pobierania. Dojdzie razem z gotowym instalatorem.
+- Przycisk pobierania prowadzi do `releases/latest/download/Przesmyk-instalator.exe`, więc plik w każdym wydaniu musi się tak nazywać, a wydanie musi już być, zanim strona pójdzie na `main`.

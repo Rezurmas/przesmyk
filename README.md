@@ -8,18 +8,18 @@ Twój Claude pyta Claude'a drugiej osoby, a odpowiedź wraca do tej samej rozmow
 
 ## Stan
 
-Program jest w budowie i nie ma jeszcze wersji do pobrania.
+Pierwsza wersja, 0.1.0 dla Windows 11, jest do pobrania na [stronie](https://rezurmas.github.io/przesmyk/) i w [wydaniach](https://github.com/Rezurmas/przesmyk/releases/latest). Instalator nie potrzebuje praw administratora. Program nie ma jeszcze podpisu cyfrowego, więc Windows przed nim ostrzega.
 
 W próbach na jednym komputerze działa:
 
 - łączenie po kodzie, na przykład „Miedziany Borsuk 4827”, z porównaniem trzech słów,
 - pytania i odpowiedzi między dwoma Claude Code,
-- przesyłanie plików i folderów, z wznawianiem po przerwie,
+- przesyłanie plików i folderów, także upuszczonych na okno, z wznawianiem po przerwie,
 - okno programu i koperta, która przelatuje przy brzegu ekranu.
 
 Nie ma jeszcze:
 
-- instalatora i aktualizacji,
+- podpisu cyfrowego i samoczynnych aktualizacji,
 - próby całego programu w dwóch prawdziwych domach.
 
 Co dokładnie zostało sprawdzone, a co nie, mówi [docs/stan.md](docs/stan.md). Nikt z zewnątrz nie oceniał jeszcze bezpieczeństwa, więc nie używaj programu do poufnych spraw.
@@ -35,6 +35,7 @@ Komputery łączą się wprost, a wszystko między nimi jest szyfrowane. Gdy wpr
 | `rdzen/siec`, `rdzen/spotkanie` | połączenie i pierwsze spotkanie po kodzie |
 | `rdzen/klod`, `mcp` | współpraca z Claude Code |
 | `rdzen/baza`, `rdzen/pliki` | zapis na dysku i przesyłanie plików |
+| `instalator` | instalator i jego próby |
 | `proby`, `narzedzia` | próby całej drogi, okna i strony |
 | `strona` | strona z pokazem |
 
@@ -47,7 +48,7 @@ cargo build -p przesmyk -p przesmyk-mcp
 cargo test -p silnik
 ```
 
-Pliki `przesmyk.exe` i `przesmyk-mcp.exe` muszą leżeć w jednym folderze. [Plan budowy](docs/plan-budowy.md) mówi, co dalej.
+Pliki `przesmyk.exe` i `przesmyk-mcp.exe` muszą leżeć w jednym folderze. Instalator składa `instalator/zbuduj.ps1`, a do tego potrzebne są jeszcze Node i Inno Setup 6. [Plan budowy](docs/plan-budowy.md) mówi, co dalej.
 
 ## Licencja
 
