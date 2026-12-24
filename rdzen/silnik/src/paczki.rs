@@ -1,6 +1,6 @@
 //! Paczki plików: kto może przysłać, ile, kiedy i co dalej, gdy coś pójdzie nie tak. Same dane przenosi skrzynia `pliki`.
 
-use std::path::{Path, PathBuf};
+use std::{path::{Path, PathBuf}, sync::Arc};
 
 use anyhow::Result;
 use baza::{Osoba, PaczkaWBazie, StanPaczki, StanPytania, WynikPytania};
@@ -379,8 +379,12 @@ impl Watek {
         if !self.pam.wprost(&komu) || self.pam.paczki.get(&nr).is_some_and(|p| p.zadanie.is_some()) {
             return; // ruszy, gdy pojawi się droga wprost
         }
+        // Każda paczka zajmuje strumień sterujący. Muszą zostać wolne strumienie na dane.
+        self.pam.miejsca_wysylek.retain(|_, m| Arc::strong_count(m) > 1);
+        let miejsca = self.pam.miejsca_wysylek.entry(komu).or_insert_with(|| Arc::new(tokio::sync::Semaphore::new(NARAZ))).clone();
         let (pliki, kanal, u) = (self.czesci.pliki.clone(), self.kanal(komu), self.uchwyt.clone());
         let z = self.zadanie(async move {
+            let Ok(_miejsce) = miejsca.acquire().await else { return };
             let wynik = pliki.wyslij(nr, kanal).await;
             u.zdarzenie(Zdarzenie::WyslanaPaczka { nr, wynik });
         });

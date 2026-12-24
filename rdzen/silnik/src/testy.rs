@@ -84,6 +84,7 @@ impl Siec for FSiec {
 
 #[derive(Default)]
 struct FPliki {
+    brama: Mutex<Option<Arc<tokio::sync::Semaphore>>>,
     bajty: Mutex<u64>,
     przyjete: Mutex<Vec<Paczka>>,
     wyslane: Mutex<Vec<Nr>>,
@@ -106,6 +107,10 @@ impl Pliki for FPliki {
             return Err(e);
         }
         self.wyslane.lock().unwrap().push(nr);
+        let brama = self.brama.lock().unwrap().clone();
+        if let Some(b) = brama {
+            b.acquire().await.unwrap().forget();
+        }
         Ok(())
     }
     async fn przyjmij(&self, _: Klucz, co: Paczka, _: PathBuf) -> Result<(), BladPlikow> {
@@ -1272,6 +1277,29 @@ async fn limit_dobowy_plikow() {
     s.przewin(2 * DOBA_MS);
     s.list(OLA, d.nr, 4, Tresc::Paczka(d.clone())).await.unwrap();
     s.wyslano("wyłączone wpuszczanie pyta zawsze", decyzja(d.nr, DecyzjaPaczki::CzekaNaZgode)).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn dwanascie_paczek_zostawia_miejsce_na_dane() {
+    let mut s = Swiat::nowy().await;
+    s.lacze(OLA, StanLacza::Polaczono { wprost: false, ms: 60, zegar_ms: 0 }, Lacznosc::Polaczono).await;
+    let brama = Arc::new(tokio::sync::Semaphore::new(0));
+    *s.pliki.brama.lock().unwrap() = Some(brama.clone());
+    let mut numery = HashSet::new();
+    for i in 1..=12 {
+        s.s.wybrano_pliki(O, vec![format!(r"C:\film{i}.mp4").into()]).await;
+        let l = s.wyslano("kolejna zapowiedź", |t| matches!(t, Tresc::Paczka(p) if !numery.contains(&p.nr))).await;
+        let Tresc::Paczka(p) = l.tresc else { panic!() };
+        numery.insert(p.nr);
+        s.list(OLA, Nr::losowy(), i, Tresc::DecyzjaPaczki { paczka: p.nr, decyzja: DecyzjaPaczki::Przyjeta }).await.unwrap();
+    }
+    s.polacz(OLA).await;
+    s.chwila().await;
+    let zaczete = s.pliki.wyslane.lock().unwrap().len();
+    brama.add_permits(12);
+    assert!((1..=3).contains(&zaczete), "za dużo zajętych strumieni sterujących: {zaczete}");
+    s.az("wszystkie pliki wyszły", |st| st.ludzie[0].kolejka.is_empty()).await;
+    assert_eq!(s.pliki.wyslane.lock().unwrap().iter().copied().collect::<HashSet<_>>(), numery);
 }
 
 #[tokio::test(flavor = "multi_thread")]

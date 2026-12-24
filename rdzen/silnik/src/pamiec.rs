@@ -30,6 +30,7 @@ pub struct Pamiec {
     pub przebieg: Option<Przebieg>,
     pub wysylanie: HashMap<i64, Wysylanie>,
     pub paczki: HashMap<Nr, WLocie>,
+    pub miejsca_wysylek: HashMap<Klucz, std::sync::Arc<tokio::sync::Semaphore>>,
     /// Co druga strona ostatnio powiedziała o naszej paczce.
     pub decyzje: HashMap<Nr, DecyzjaPaczki>,
     pub spotkanie: Option<Spotkany>,
