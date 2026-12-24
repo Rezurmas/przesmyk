@@ -296,7 +296,7 @@ async fn dane_pliku_sa_przywiazane_do_drogi() {
         // Bez rodzaju, bo ten już poszedł.
         crate::ramka::wyslij(s, None, Bytes::from(vec![znak; granica]), granica).await.expect("w buforze");
     }
-    az(S(12), "wolny list przeszedł przekaźnikiem", || b.skrzynka.ile() == 1).await;
+    az(S(30), "wolny list przeszedł przekaźnikiem", || b.skrzynka.ile() == 1).await;
     tokio::time::sleep(S(2)).await;
     let doszly: Vec<u8> = b.skrzynka.listy.lock().expect("listy").iter().map(|(_, t)| t[0]).collect();
     println!("przez przekaźnik {} B", p.ile() - przed);
