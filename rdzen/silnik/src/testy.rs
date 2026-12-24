@@ -1199,6 +1199,19 @@ async fn dzwonek_to_nie_czlowiek() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn nie_potwierdzaj_pauzy_po_bledzie_zapisu() {
+    let s = Swiat::nowy().await;
+    let baza = Baza::otworz(&s.plik).unwrap();
+    baza.widok().execute_batch(
+        "CREATE TRIGGER brak_zapisu BEFORE INSERT ON ustawienia WHEN NEW.klucz = 'pauza'
+         BEGIN SELECT RAISE(ABORT, 'nie można zapisać'); END;",
+    ).unwrap();
+    let wynik = s.zrob(Polecenie::WstrzymajWszystko { tak: true }).await;
+    assert!(!s.stan.borrow().pauza);
+    assert!(wynik.blad.is_some() && wynik.info.is_none(), "fałszywe potwierdzenie pauzy");
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn wznow_wszystkich_nie_budzi_wstrzymanych() {
     let s = Swiat::nowy().await;
     s.zrob(Polecenie::Wstrzymaj { osoba: O, tak: true }).await;
