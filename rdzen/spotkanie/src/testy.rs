@@ -312,6 +312,34 @@ async fn pukanie_naraz_zostaje_jednym() {
     assert!(kart >= 1);
 }
 
+/// Uciszone pukanie leży jeszcze chwilę bez odpowiedzi. Gdy właściciel sam zapuka do tej osoby, mają się spotkać, a nie minąć.
+#[tokio::test(flavor = "multi_thread")]
+async fn uciszone_pukanie_przydaje_sie_do_wlasnego() {
+    let s = Swiat::nowy(1).await;
+    for (mniejszy, wylaczone) in [(true, true), (true, false), (false, true), (false, false)] {
+        let (mut a, mut b) = (s.komputer().await, s.komputer().await);
+        if (a.t.klucz().bajty() < b.t.klucz().bajty()) != mniejszy {
+            std::mem::swap(&mut a, &mut b);
+        }
+        b.d.przyjmuj_nowych(!wylaczone);
+        let mut u_a = a.d.zapukaj(Cel::Kod(b.kod()));
+        while dalej(&mut u_a).await != Z::Puka {}
+        if !wylaczone {
+            let mut k = b.karta().await;
+            k.decyzje.send(D::NieTeraz).await.unwrap();
+            assert_eq!(wynik(&mut k).await, Err(PowodKonca::Cisza));
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        let mut u_b = b.d.zapukaj(Cel::Kod(a.kod()));
+        let (x, y) = tokio::join!(do_slow(&mut u_a), do_slow(&mut u_b));
+        assert_eq!(x, y, "mniejszy klucz: {mniejszy}, wyłączone: {wylaczone}");
+        u_a.decyzje.send(D::Zgadza).await.unwrap();
+        u_b.decyzje.send(D::Zgadza).await.unwrap();
+        let (wa, wb) = tokio::join!(wynik(&mut u_a), wynik(&mut u_b));
+        zgodni(&a, &b, wa, wb, &s);
+    }
+}
+
 /// Mierzy, co i po jakim czasie widzi pukający.
 async fn z_zewnatrz(a: &Komputer, cel: Cel) -> (PowodKonca, Duration) {
     let mut u = a.d.zapukaj(cel);
