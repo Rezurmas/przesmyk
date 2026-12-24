@@ -16,7 +16,7 @@ const PYTANIE = karta({ przyciski: [g("Oddaj Claude'owi", tak(7)), g('Odpisz', {
 const DLUGA = karta({ od: 'Bartłomiej Wspaniały z Trzeciego Piętra', tekst: `${ZLE} `.repeat(14), stan: '8,2 GB. To więcej niż 5 GB na dobę, więc bez Twojej zgody nie wejdzie.', przyciski: [g('Odbierz', tak(8)), g('Odrzuć', nie(8))], jeszcze: 12 });
 const AUTO = karta({ stan: 'Czyta folder sklep-z-herbata', przyciski: [g('Zatrzymaj', { co: 'zatrzymaj', nr: { czas: 1, los: 2 } })] });
 const list = (kierunek, tempo, o) => ({ co: 'list', kierunek, tempo, strona: 'prawa', kod: OLA, pieczec: kierunek === 'od' ? OLA : JA, karta: karta(), za_ms: 610, ...o });
-const plik = (czesc, o) => ({ co: 'plik', kierunek: 'od', strona: 'prawa', kod: OLA, nazwa: 'nagranie-ze-sklepu-z-herbatą-ostateczne.mp4', bajty: 1.84e9, czesc, napis: 'jeszcze 28 s', ...o });
+const plik = (czesc, o) => ({ co: 'plik', nr: 'a1', kierunek: 'od', strona: 'prawa', kod: OLA, nazwa: 'nagranie-ze-sklepu-z-herbatą-ostateczne.mp4', bajty: 1.84e9, czesc, napis: 'jeszcze 28 s', ...o });
 // Nazwa, zdarzenia [chwila, ruch], chwile zdjęć, reszta
 const SCENY = [
   ['przylot', [[0, list('od', 'pelne', { karta: PYTANIE })]], [430, 560, 640, 760, 860, 960, 1500]],
@@ -46,6 +46,39 @@ async function scena([nazwa, zdarzenia, chwile, o = {}]) {
   for (const b of c.bledy) zle(`${nazwa}: ${b}`); c.zamknij();
 }
 const kolej = SCENY.slice(); await Promise.all(Array.from({ length: 5 }, async () => { while (kolej.length) { const s = kolej.shift(); try { await scena(s); } catch (e) { zle(`${s[0]}: ${e.message}`); } } }));
+
+// Kartka pliku jedzie równo. Postęp przychodzi mniej więcej co 300 ms, więc ruch, który zdąży się skończyć przed następnym, wygląda jak zacinanie.
+{
+  // Zdarzenia [chwila, ruch], a w odpowiedzi `co` z każdej klatki. Zwykle szerokość wysuniętej kartki, `null` gdy jej nie widać.
+  const NAPIS = "(e=>+e.style.opacity?e.textContent:'')(document.getElementById('etykieta'))", napisy = (w) => w.filter((x, i, a) => x !== a[i - 1]).filter(Boolean).map((x) => x.split(',')[0]).join(' | ');
+  const jazda = async (zdarzenia, ile, co = 'Ruch.st.plik[0]?.wid??null') => {
+    const c = await P.karta({ przed: ZEGAR + TAURI, w: 560, h: 720 }); await c.idz(P.adres + 'przejscie.html');
+    const w = await c.js(`const z=${JSON.stringify(zdarzenia)},w=[];for(let t=0;t<${ile};t+=1000/60){while(z.length&&z[0][0]<=t)__z.ruch({payload:z.shift()[1]});await __dalej(1000/60);w.push(${co})}return w`);
+    for (const b of c.bledy) zle('jazda: ' + b); c.zamknij(); return w;
+  };
+  const co300 = (od, ile, krzywo) => Array.from({ length: ile }, (_, i) => { const t = i * 300 + (krzywo ? [0, 70, -60, 40, -30, 90][i % 6] : 0); return [Math.max(0, t), plik(od + t / 20000)]; });
+  for (const [nazwa, krzywo, naj] of [['równe odstępy', false, 1.2], ['nierówne odstępy', true, 2.5]]) for (const kierunek of ['od', 'do']) {
+    const w = await jazda(co300(.05, 20, krzywo).map(([t, r]) => [t, { ...r, kierunek }]), 6000), v = w.slice(120, 340).map((x, i, a) => i ? Math.abs(x - a[i - 1]) : 0).slice(1);
+    if (w.slice(30).includes(null)) zle(`jazda, ${nazwa}: kartka zniknęła`); else if (!(Math.min(...v) > 0 && Math.max(...v) / Math.min(...v) < naj)) zle(`jazda, ${nazwa}: ruch szarpie, od ${Math.min(...v).toFixed(2)} do ${Math.max(...v).toFixed(2)} px na klatkę`);
+  }
+  // Postęp przychodzi akurat wtedy, gdy kartka miała uznać, że przesyłka stanęła
+  const pozno = await jazda([[0, plik(.1)], [8300, plik(.2)]], 10000); if (pozno.slice(8600 * 60 / 1000).includes(null)) zle('jazda: kartka zniknęła tuż po nowym postępie');
+  // Naraz idzie kilka paczek. Kartka zostaje przy swojej, a gdy ta dojdzie, bierze następną.
+  const dwie = await jazda(Array.from({ length: 8 }, (_, i) => [[i * 300, plik(.1 + i * .02)], [i * 300 + 150, plik(.7 + i * .02, { nr: 'b2' })]]).flat(), 2400);
+  if (Math.max(...dwie) > 248 * .3) zle('jazda: kartka skacze między dwiema paczkami');
+  const PO_SOBIE = [[0, plik(.9)], [300, plik(1)], [450, plik(.5, { nr: 'b2' })], [750, plik(.5, { nr: 'b2' })]];
+  const potem = await jazda(PO_SOBIE, 5000); if (!(Math.abs(potem.at(-1) - 124) < 1)) zle('jazda: po pierwszej paczce nie widać drugiej');
+  if (Math.max(...potem.slice(2500 * 60 / 1000, 2600 * 60 / 1000)) < 290) zle('jazda: „Doszło w całości” gaśnie, bo ruszyła inna paczka');
+  const kolejno = napisy(await jazda(PO_SOBIE, 5000, NAPIS)); if (kolejno !== '90% | Doszło w całości | 50%') zle(`jazda: przy drugiej paczce miga stary napis: ${kolejno}`);
+  // Koniec tej, którą widać, nie ginie pod postępem innej, gdy oba czekają na koniec lotu listu
+  for (const [k1, k2] of [[700, 800], [800, 700]]) {
+    const n = napisy(await jazda([[0, plik(.9)], [600, list('do', 'zwykle')], ...[[k1, plik(1)], [k2, plik(.5, { nr: 'b2' })]].sort((a, b) => a[0] - b[0])], 4000, NAPIS)); if (n !== '90% | Doszło w całości') zle(`jazda: koniec paczki zginął w kolejce: ${n}`);
+  }
+  // Postęp pliku nie rozdziela karty i koperty, w którą ta karta ma się złożyć
+  const zlozona = await jazda([[0, list('od', 'pelne', { karta: AUTO })], [2000, { co: 'schowaj' }], [2000, plik(.3)], [2000, list('do', 'zwykle')]], 2300, 'Ruch.st.list[0]?.alfa??1'); if (Math.min(...zlozona.slice(2010 * 60 / 1000)) < .95) zle('jazda: przez postęp pliku karta gaśnie, zamiast złożyć się w kopertę');
+  // Plik dochodzi, gdy na wierzchu leży karta
+  const pod = await jazda([[0, plik(.9)], [600, list('od', 'pelne', { karta: PYTANIE })], [2500, plik(1)]], 3200); if (pod[2400 * 60 / 1000] === null || pod.at(-1) !== null) zle('jazda: skończony plik zostaje pod kartą');
+}
 
 // Klikalna karta ma leżeć na narysowanej bez żadnej różnicy, a kliknięcie tuż po wysunięciu się nie liczy
 for (const dpr of [1, 1.5]) {

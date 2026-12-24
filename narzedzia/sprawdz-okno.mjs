@@ -135,6 +135,17 @@ const kolej = EKRANY.slice(); await Promise.all(Array.from({ length: 6 }, async 
   if (await c.js("return document.activeElement.nodeName") !== 'H2') { klopoty++; console.log('  po zniknięciu przycisku klawiatura jest nigdzie'); }
 }
 
+// Naraz idą trzy pliki. Gdy jeden dojdzie, pasek następnego jedzie dalej ze swojego miejsca, a nie cofa się z jego końca.
+{
+  const c = await karta(), leci = (i, czesc) => ({ nr: nr(i), co: 'plik', kierunek: 'od', nazwa: `plik ${i}.zip`, bajty: 1000, zrobione: czesc * 1000, mb_s: 2, zostalo_s: 5, stan: 'leci', kiedy: T }), z = (numer, kolejka) => ({ ...BAZA, numer, ludzie: [{ ...BARTEK, kolejka }] });
+  await c.k('Page.addScriptToEvaluateOnNewDocument', { source: UDAWANY(z(30, [leci(1, .9), leci(2, .3)])) });
+  await c.k('Page.navigate', { url: `http://127.0.0.1:${serwer.address().port}/` });
+  for (let i = 0; i < 100 && !(await c.js("return !!document.querySelector('[data-a=osoba]')").catch(() => false)); i++) await spij(20);
+  await c.js(klik('osoba')); await spij(700); await c.js(`__zd.stan({payload:${JSON.stringify(z(31, [leci(2, .31)]))}})`);
+  const pasek = await c.js("return parseFloat(getComputedStyle(document.querySelector('.tresc:not(.schodzi) .kolejka i'), '::after').scale)");
+  if (!(pasek < .35)) { klopoty++; console.log(`  pasek następnego pliku rusza od ${pasek}`); }
+}
+
 // Odpowiedź bez otwartej rozmowy może tylko poczekać
 {
   const c = await karta(), odp = sprawa(11, 'odpowiedz', 'Jutro o ósmej.', { osoba: OLA.id, imie: 'Ola', kod: OLA.kod, rozmowa: null });

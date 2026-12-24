@@ -1557,6 +1557,46 @@ async fn rada_mowi_kto_co_ma_wylaczyc() {
     s.az("wprost rada jest niepotrzebna", |s| rada(s).is_empty()).await;
 }
 
+/// Przy brzegu ekranu „doszło w całości” pojawia się raz i dopiero wtedy, gdy plik jest sprawdzony, u obu osób.
+#[tokio::test(flavor = "multi_thread")]
+async fn postep_to_jeszcze_nie_koniec() {
+    let mut s = Swiat::nowy().await;
+    s.polacz(OLA).await;
+    async fn czesc(s: &mut Swiat, ktory: Nr, strona: Kierunek) -> (f32, String) {
+        loop {
+            let r = tokio::time::timeout(Duration::from_secs(10), s.ruch.recv()).await.expect("przy brzegu cisza");
+            if let Ruch::Plik { nr, kierunek, czesc, napis, .. } = r.expect("koniec ruchów") {
+                assert_eq!((nr, kierunek), (ktory, strona));
+                return (czesc, napis);
+            }
+        }
+    }
+    let postep = |nr, zrobione| ZdarzeniePlikow::Postep { nr, zrobione, bajty: 2000, mb_s: 1.0, zostalo_s: Some((2000 - zrobione).div_ceil(1000) as u32) };
+    // Wszystkie bajty już są, ale nikt ich jeszcze nie sprawdził
+    let sprawdzam = |(czesc, napis): (f32, String)| czesc < 1.0 && napis == "sprawdzam";
+    // Przychodzi do nas
+    let p = paczka(2000);
+    s.list(OLA, p.nr, 1, Tresc::Paczka(p.clone())).await.unwrap();
+    s.wyslano("wchodzi sama", decyzja(p.nr, DecyzjaPaczki::Przyjeta)).await;
+    s.z_plikow.send(postep(p.nr, 500)).unwrap();
+    assert_eq!(czesc(&mut s, p.nr, Kierunek::Od).await, (0.25, "jeszcze 2 s".into()));
+    s.z_plikow.send(postep(p.nr, 2000)).unwrap();
+    assert!(sprawdzam(czesc(&mut s, p.nr, Kierunek::Od).await));
+    s.z_plikow.send(ZdarzeniePlikow::Odebrana { nr: p.nr, gdzie: vec!["x".into()] }).unwrap();
+    assert_eq!(czesc(&mut s, p.nr, Kierunek::Od).await.0, 1.0);
+    // Wychodzi od nas
+    let brama = Arc::new(tokio::sync::Semaphore::new(0));
+    *s.pliki.brama.lock().unwrap() = Some(brama.clone());
+    s.s.wybrano_pliki(O, vec![r"C:\film.mp4".into()]).await;
+    let Tresc::Paczka(p) = s.wyslano("zapowiedź", |t| matches!(t, Tresc::Paczka(_))).await.tresc else { panic!() };
+    s.list(OLA, Nr::losowy(), 2, Tresc::DecyzjaPaczki { paczka: p.nr, decyzja: DecyzjaPaczki::Przyjeta }).await.unwrap();
+    s.az("leci", |s| s.ludzie[0].kolejka.iter().any(|k| k.stan == StanDrogi::Leci)).await;
+    s.z_plikow.send(postep(p.nr, 2000)).unwrap();
+    assert!(sprawdzam(czesc(&mut s, p.nr, Kierunek::Do).await));
+    brama.add_permits(1);
+    assert_eq!(czesc(&mut s, p.nr, Kierunek::Do).await.0, 1.0, "nadawca też widzi koniec");
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn wiadomo_jak_skonczyl_sie_plik() {
     let mut s = Swiat::nowy().await;

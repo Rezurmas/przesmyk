@@ -430,8 +430,9 @@ pub enum Ruch {
     Domknij,
     /// Koperta tkwi w szparze, bo druga osoba jest poza zasięgiem.
     Utknal { strona: Strona, kod: String, pieczec: String },
-    /// Kartka wysuwa się tyle, ile już doszło (0 do 1).
-    Plik { kierunek: Kierunek, strona: Strona, kod: String, nazwa: String, bajty: u64, czesc: f32, napis: String },
+    /// Kartka wysuwa się tyle, ile już doszło (0 do 1). Jedynka znaczy, że plik jest cały i sprawdzony.
+    /// Naraz idzie kilka paczek, a kartka jest jedna, więc po `nr` poznaje swoją.
+    Plik { nr: Nr, kierunek: Kierunek, strona: Strona, kod: String, nazwa: String, bajty: u64, czesc: f32, napis: String },
     Puka { strona: Strona, kod: String, karta: Karta },
     /// Rozłożona karta zmieniła treść, na przykład Claude zaczął czytać pytanie.
     Podmien { karta: Karta },

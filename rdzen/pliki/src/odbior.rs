@@ -13,7 +13,7 @@ use std::{
     path::{Path, PathBuf},
     sync::{
         Arc, Mutex,
-        atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::Relaxed},
+        atomic::{AtomicBool, AtomicU32, Ordering::Relaxed},
     },
     time::Instant,
 };
@@ -95,8 +95,41 @@ pub struct Wersja {
     pub katalog: PathBuf,
     pub mapa: Mutex<Mapa>,
     utworzone: Vec<AtomicBool>,
-    zrobione: AtomicU64,
+    licznik: Mutex<Licznik>,
     zapisy: Arc<RwLock<()>>,
+}
+
+/// Bajty po rozpakowaniu. Pod jednym zamkiem, żeby kawałek, który właśnie trafia na dysk, ani nie zniknął z postępu, ani nie liczył się dwa razy.
+#[derive(Default)]
+struct Licznik {
+    zapisane: u64,
+    w_drodze: u64,
+}
+
+/// Udział w postępie kawałka, który dopiero leci. Znika razem z nim, gdy strumień się zerwie albo suma się nie zgodzi.
+struct WDrodze {
+    wersja: Arc<Wersja>,
+    ile: u64,
+}
+
+impl WDrodze {
+    fn doszlo(&mut self, ile: u64) {
+        let mut l = zamek(&self.wersja.licznik);
+        l.w_drodze = l.w_drodze.saturating_sub(self.ile).saturating_add(ile);
+        self.ile = ile;
+    }
+
+    fn zapisany(mut self, bajty: u64) {
+        let mut l = zamek(&self.wersja.licznik);
+        l.w_drodze = l.w_drodze.saturating_sub(std::mem::take(&mut self.ile));
+        l.zapisane = l.zapisane.saturating_add(bajty);
+    }
+}
+
+impl Drop for WDrodze {
+    fn drop(&mut self) {
+        self.doszlo(0);
+    }
 }
 
 pub fn folder_danych(cel: &Path, nr: &Nr) -> PathBuf {
@@ -199,8 +232,8 @@ impl Odbior {
             return Ok(None);
         }
         let mapa = Mapa::otworz(&self.stan_folder.join("mapa"), id, v.uklad.kawalkow())?;
-        let zrobione = v.uklad.bajty_z(|i| mapa.suma(i).is_some());
-        let v = Wersja { mapa: Mutex::new(mapa), zrobione: AtomicU64::new(zrobione), ..v };
+        let zapisane = v.uklad.bajty_z(|i| mapa.suma(i).is_some());
+        let v = Wersja { mapa: Mutex::new(mapa), licznik: Mutex::new(Licznik { zapisane, w_drodze: 0 }), ..v };
         for (i, w) in v.spis.wpisy.iter().enumerate() {
             let jest = w.bajty.is_some_and(|b| fs::metadata(v.katalog.join(&v.sciezki[i])).is_ok_and(|m| m.len() == b));
             v.utworzone[i].store(jest, Relaxed);
@@ -220,7 +253,7 @@ impl Odbior {
         Some(Wersja {
             id: *id,
             utworzone: spis.wpisy.iter().map(|_| AtomicBool::new(false)).collect(),
-            zrobione: AtomicU64::new(0),
+            licznik: Mutex::default(),
             katalog: self.tmp.join(krotko),
             mapa: Mutex::new(Mapa::pusta()),
             zapisy: Arc::default(),
@@ -390,7 +423,7 @@ impl Odbior {
                     }
                 }
                 _ = tyk.tick() => {
-                    let z = wersja.zrobione.load(Relaxed);
+                    let z = wersja.zrobione();
                     let teraz = Instant::now();
                     if z != ostatni && koniec.is_none() {
                         self.w.powiedz(miernik.zdarzenie(z, teraz));
@@ -490,7 +523,8 @@ impl Odbior {
         if !zle.is_empty() {
             tracing::warn!(nr = %self.nr.krotko(), ile = zle.len(), "kawałki na dysku są inne, niż były");
             zamek(&v.mapa).zapomnij(&zle).map_err(|e| dysk(&e))?;
-            v.zrobione.store(v.uklad.bajty_z(|i| zamek(&v.mapa).suma(i).is_some()), Relaxed);
+            let zapisane = v.uklad.bajty_z(|i| zamek(&v.mapa).suma(i).is_some());
+            zamek(&v.licznik).zapisane = zapisane;
             if self.rundy.fetch_add(1, Relaxed) + 1 >= RUND {
                 return Err(BladPlikow::Dysk("dysk nie oddaje tego, co na nim zapisano".into()));
             }
@@ -513,9 +547,9 @@ impl Odbior {
         };
         let Some(v) = self.stan.lock().await.wersja.clone().filter(|v| v.id == n.wersja) else { return };
         loop {
-            let (k, dane) = select! {
+            let (k, dane, udzial) = select! {
                 _ = t.cancelled() => return,
-                k = nastepny(&mut czytaj, &v.uklad) => match k {
+                k = nastepny(&mut czytaj, &v) => match k {
                     Ok(Some(k)) => k,
                     Ok(None) => {
                         let _ = pisz.shutdown().await;
@@ -531,7 +565,7 @@ impl Odbior {
             let (o, w) = (self.clone(), v.clone());
             let wynik = spawn_blocking(move || {
                 let _straz = straz;
-                w.zapisz(&o, k, dane)
+                w.zapisz(&o, k, dane, udzial)
             });
             let odp = match wynik.await {
                 Ok(Ok(true)) => ZAPISANY,
@@ -594,14 +628,17 @@ async fn czekaj(k: Option<&mut watch::Receiver<Option<Wynik>>>) -> Wynik {
 }
 
 /// `None`: nadawca porządnie skończył strumień.
-async fn nastepny(czytaj: &mut Czytaj, u: &Uklad) -> io::Result<Option<(Kawalek, Vec<u8>)>> {
+async fn nastepny(czytaj: &mut Czytaj, w: &Arc<Wersja>) -> io::Result<Option<(Kawalek, Vec<u8>, WDrodze)>> {
     let Some(k) = Kawalek::czytaj(czytaj).await? else { return Ok(None) };
+    let u = &w.uklad;
     let pelna = u.dlugosc(k.numer) as u32;
     if k.numer >= u.kawalkow() || (k.spakowany && k.dlugosc >= pelna) || (!k.spakowany && k.dlugosc != pelna) {
         return Err(io::ErrorKind::InvalidData.into());
     }
-    let dane = dokladnie(czytaj, k.dlugosc as usize).await?;
-    Ok(Some((k, dane)))
+    let mut udzial = WDrodze { wersja: w.clone(), ile: 0 };
+    let po_rozpakowaniu = |ile: usize| u64::from(pelna) * ile as u64 / u64::from(k.dlugosc.max(1));
+    let dane = dokladnie(czytaj, k.dlugosc as usize, |ile| udzial.doszlo(po_rozpakowaniu(ile))).await?;
+    Ok(Some((k, dane, udzial)))
 }
 
 /// Do dziennika. Zdanie dla człowieka mogłoby mieć nazwę pliku.
@@ -637,8 +674,14 @@ impl Wersja {
         pliki.filter(|(_, u)| !u.load(Relaxed)).map(|(w, _)| na_dysku(w.bajty.unwrap_or(0))).fold(0, u64::saturating_add)
     }
 
+    /// Razem z tym, co dopiero leci: kawałek ma 4 MiB, a domowe łącze niesie go kilka sekund.
+    fn zrobione(&self) -> u64 {
+        let l = zamek(&self.licznik);
+        l.zapisane.saturating_add(l.w_drodze).min(self.uklad.razem)
+    }
+
     /// `false`: treść nie zgadza się z sumą albo nie daje się rozpakować. Wtedy nic nie zapisujemy.
-    fn zapisz(&self, o: &Odbior, k: Kawalek, dane: Vec<u8>) -> Result<bool, BladPlikow> {
+    fn zapisz(&self, o: &Odbior, k: Kawalek, dane: Vec<u8>, udzial: WDrodze) -> Result<bool, BladPlikow> {
         let pelna = self.uklad.dlugosc(k.numer);
         let dane = if k.spakowany {
             // Rozpakowanie nigdy nie zajmie więcej, niż kawałek ma mieć
@@ -665,7 +708,7 @@ impl Wersja {
         let nowy = mapa.suma(k.numer).is_none();
         mapa.dopisz(k.numer, k.suma).map_err(|e| dysk(&e))?;
         if nowy {
-            self.zrobione.fetch_add(pelna as u64, Relaxed);
+            udzial.zapisany(pelna as u64);
         }
         Ok(true)
     }

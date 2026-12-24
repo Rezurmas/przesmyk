@@ -47,6 +47,7 @@ Każdy warunek przyjęcia ma tu jeden wiersz. **Tak** znaczy: jest polecenie, kt
 | 100 000 małych plików | tak | `cargo test -p pliki sto_tysiecy -- --ignored`: spis 3,3 s, wszystko razem ze sprawdzeniem 59 s. Bez prawdziwej sieci |
 | Pełny dysk i dwie przesyłki naraz szanują zostawione miejsce | tak | `cargo test -p pliki dysk` i `cargo test -p pliki miejsca`, z udawaną liczbą wolnych bajtów. Raz także na prawdziwym dysku: `cargo test -p pliki prawdziwy_dysk -- --ignored` |
 | Żadne dane pliku nie idą przez publiczny przekaźnik | tak | `cargo test -p proby --test przesylka`: 9,7 MB pliku, a przez próbny przekaźnik przeszło w tym czasie 48 KB listów i powitań. Przy 10 GB było to 0,5 MB |
+| Postęp przesyłania idzie równo | częściowo | dwa prawdziwe programy na jednym komputerze 25.12.2026, każda klatka nagrana, 20 MB przy limicie 100 Mb/s: postęp przychodzi co 0,3 s, a kartka przy brzegu i pasek w oknie jadą bez zatrzymania po obu stronach. W wydaniu 0.1.0 postęp skakał co 8 s o 16 MB, a kartka w tym czasie znikała. Trzy pliki naraz: kartka trzyma się jednego i się nie cofa. Równej jazdy pilnuje `node narzedzia/sprawdz-przejscie.mjs`. Bez dwóch domów |
 | Załączniki do pytań | tak | `cargo test -p proby --test cala_droga zalaczniki -- --ignored`: pytanie rusza dopiero z całym plikiem, a Claude po drugiej stronie go czyta |
 
 ## Etap 5. Wydanie
@@ -65,10 +66,10 @@ To jeszcze nie są warunki przyjęcia, tylko próby pojedynczych części, 24.12
 
 | Część | Wynik | Czego w tych próbach nie ma |
 |---|---|---|
-| Serce programu (`silnik`) | 75 z 75 | prawdziwej sieci, plików i Claude'a: są udawane |
+| Serce programu (`silnik`) | 76 z 76 | prawdziwej sieci, plików i Claude'a: są udawane |
 | Zapis na dysku (`baza`) | 11 z 11 | zabijania programu w losowych chwilach. To sprawdza paczka `proby` |
 | Łączenie (`siec`) | 60 z 60 | prawdziwych routerów, kart sieciowych i prawdziwego uśpienia |
-| Przesyłanie plików (`pliki`) | 55 z 55 | prawdziwej sieci: łącze jest udawane. Z prawdziwą siecią sprawdza to `przesylka` w paczce `proby` |
+| Przesyłanie plików (`pliki`) | 56 z 56 | prawdziwej sieci: łącze jest udawane. Z prawdziwą siecią sprawdza to `przesylka` w paczce `proby` |
 | Pierwsze spotkanie (`spotkanie`) | 20 z 20 | dwóch prawdziwych domów. Trzy publiczne serwery wizytówek przyjęły i oddały próbną (`--ignored`) |
 | Claude Code (`klod`) | 13 z 13 | prawdziwego modelu. Z prawdziwym programem `claude` sprawdza to paczka `proby` |
 | Wtyczka (`mcp`) | 7 z 7 | jak wyżej |

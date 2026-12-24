@@ -114,6 +114,38 @@ async fn przeklamany_kawalek_odrzucony() {
     assert_eq!(fs::read(&b.odebrana().await[0]).unwrap(), z.tresc);
 }
 
+/// Przez domowe łącze kawałek leci kilka sekund, więc postęp musi rosnąć też w jego trakcie.
+#[tokio::test(flavor = "multi_thread")]
+async fn postep_rosnie_w_trakcie_kawalka() {
+    let f = Folder::nowy("w-trakcie");
+    let wpisy = vec![wpis(0, "a.bin", Some(3000))];
+    let (mut b, co, _) = odbiorca(&f, 1000, &wpisy).await;
+    let z = Zly::nowy(Lacze::nowe(b.dyn_(), b.ja), co.nr, 1000, wpisy);
+    let (mut s, _) = z.zacznij().await;
+    let mut widac = async |ile: u64| {
+        b.czekaj_na(&format!("postęp {ile}"), |z| matches!(z, ZdarzeniePlikow::Postep { zrobione, .. } if *zrobione == ile)).await;
+        // Nadawca pokazuje to samo
+        while OdOdbiorcy::czytaj(&mut s.czytaj).await.unwrap() != OdOdbiorcy::Postep(ile) {}
+    };
+    widac(0).await;
+    let (mut d, mut e) = (z.dane().await, z.dane().await);
+    let (k, tresc) = z.kawalek(0);
+    d.pisz.write_all(&[k.bajty(), tresc[..250].to_vec()].concat()).await.unwrap();
+    widac(250).await;
+    // Spakowany liczy się tak, jakby już był rozpakowany
+    let (k, tresc) = z.kawalek(1);
+    let paczka = zstd::bulk::compress(&tresc, 1).unwrap();
+    let k = Kawalek { spakowany: true, dlugosc: paczka.len() as u32, ..k };
+    e.pisz.write_all(&[k.bajty(), paczka[..paczka.len() / 2].to_vec()].concat()).await.unwrap();
+    widac(250 + 1000 * (paczka.len() / 2) as u64 / paczka.len() as u64).await;
+    // Zerwany strumień zabiera ze sobą to, co przyniósł
+    drop(e);
+    widac(250).await;
+    d.pisz.write_all(&z.kawalek(0).1[250..]).await.unwrap();
+    assert_eq!(d.czytaj.read_u8().await.unwrap(), ZAPISANY);
+    widac(1000).await;
+}
+
 /// Ten sam kawałek przysyłany w kółko, za każdym razem inny.
 #[tokio::test(flavor = "multi_thread")]
 async fn powtarzany_kawalek_liczy_sie_raz() {

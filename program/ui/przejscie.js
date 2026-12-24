@@ -25,11 +25,12 @@
   const graj = (dur, at) => new Promise((ok) => { czynne.push({ dur, at, t: 0, ok }); raf ||= requestAnimationFrame(petla); });
   const klatka = () => new Promise(requestAnimationFrame);
   let obudz = null; // przerwa kończy się wcześniej, gdy coś nowego czeka w kolejce
-  const przerwa = (ms) => kolej.length ? Promise.resolve() : new Promise((ok) => { const c = setTimeout(ok, ms); obudz = () => { clearTimeout(c); ok(); }; });
+  const pilne = () => kolej.some((x) => x.co !== 'plik'); // postęp pliku może poczekać, bo liczy się tylko ostatni
+  const przerwa = (ms) => pilne() ? Promise.resolve() : new Promise((ok) => { const c = setTimeout(ok, ms); obudz = () => { clearTimeout(c); ok(); }; });
 
   // ---------- okno ----------
   async function stan(s, kod) {
-    if (strona && strona !== s) { podnies(); Ruch.reset(); lezaca = null; plik = null; uchylone = false; rysuj(); }
+    if (strona && strona !== s) { podnies(); clearTimeout(plik?.cisza); Ruch.reset(); lezaca = null; plik = null; uchylone = false; rysuj(); }
     strona = s; Ruch.scr[0].side = s === 'lewa' ? -1 : 1; document.body.classList.toggle('lewa', s === 'lewa');
     if (papier && kod) Ruch.motyw(0, Znaki.cechy(kod));
     await invoke('pasek', { strona: s }); await klatka(); if (papier) Kartka.zmierz();
@@ -83,6 +84,14 @@
     st.list[0] = null; if (uchylone) szpara(st.por[0], 1); rysuj();
   }
 
+  // Kartka pliku jedzie do `na`. Nowa jazda przejmuje starą w pół drogi, a gdy gra coś innego, kartka stoi i nie rusza wspólnej szpary.
+  function jedz(na, ile) {
+    const ja = plik, z = ja.wid, moja = ja.jazda = {}, p = st.por[0];
+    const ustaw = (wid, o = 1) => { ja.wid = wid; if (st.plik[0] && !cicho()) { st.plik[0].wid = wid; Object.assign(p, { W: 34, H: 100, o: Math.max(p.o, o), hitF: wid, hitB: -400, hy: 0, hit: .55 }); } };
+    if (cicho() || Math.abs(na - z) < .25) { ustaw(na); return rysuj(); } // wielki plik rusza się o ułamek piksela, więc nie ma czego animować
+    return graj(ile, (t) => { if (plik === ja && ja.jazda === moja) ustaw(mix(z, na, t / ile), E.otw(seg(t, 0, 170))); }); // list mógł po sobie zamknąć szparę
+  }
+
   const GRA = {
     async list(r) {
       const od = r.kierunek === 'od', wazna = !lezaca?.zalatwiona && lezaca?.karta.przyciski.some((p) => p.polecenie.sprawa !== undefined);
@@ -127,21 +136,24 @@
     },
     async schowaj() {
       if (!lezaca) return; await przerwa(60);
-      const n = kolej[0]; if (n?.co === 'list' && n.kierunek === 'do' && n.kod === lezaca.karta.kod && n.strona === strona && n.tempo !== 'mrugniecie' && !cicho()) { lezaca.zalatwiona = true; return; } // ta sama kartka zaraz złoży się w kopertę
+      const n = kolej.find((x) => x.co !== 'plik'); if (n?.co === 'list' && n.kierunek === 'do' && n.kod === lezaca.karta.kod && n.strona === strona && n.tempo !== 'mrugniecie' && !cicho()) { lezaca.zalatwiona = true; return; } // ta sama kartka zaraz złoży się w kopertę
       return zniknij();
     },
     async plik(r) {
-      const od = r.kierunek === 'od', f = r.czesc, koniec = f >= 1, p = st.por[0];
-      if (lezaca || (koniec && !plik)) { if (plik) plik.r = r; return; }
+      const od = r.kierunek === 'od', f = r.czesc, koniec = f >= 1;
+      // Naraz idzie kilka paczek, a kartka jest jedna: zostaje przy swojej, dopóki ta nie dojdzie albo nie stanie
+      if (plik ? plik.nr !== r.nr : koniec) return;
+      if (lezaca) return koniec ? GRA.plik_stanal() : undefined;
+      clearTimeout(plik?.cisza); etykieta.textContent = koniec ? (od ? 'Doszło w całości' : 'Wysłane w całości') : `${Math.floor(f * 100)}%${r.napis ? ', ' + r.napis : ''}`;
       if (!plik) {
-        await stan(r.strona, r.kod); uchylone = false; plik = { r, wid: od ? 0 : 248 };
+        await stan(r.strona, r.kod); uchylone = false; plik = { nr: r.nr, wid: od ? 0 : 248 };
         if (papier) Ruch.tex.plik = Ruch.texFrom(arkusz(r.nazwa, r.bajty), Ruch.tex.plik);
-        await graj(170, (t) => { if (!cicho()) Object.assign(p, { W: 34, H: 100, o: E.otw(t / 170) }); if (papier) st.plik[0] = { wid: cicho() ? 300 : plik.wid, z: 5, alfa: cicho() || !od ? t / 170 : 1 }; etykieta.style.opacity = t / 170; });
+        await graj(170, (t) => { if (!cicho()) Object.assign(st.por[0], { W: 34, H: 100, o: E.otw(t / 170) }); if (papier) st.plik[0] = { wid: cicho() ? 300 : plik.wid, z: 5, alfa: cicho() || !od ? t / 170 : 1 }; etykieta.style.opacity = t / 170; });
       }
-      plik.r = r; etykieta.textContent = koniec ? (od ? 'Doszło w całości' : 'Wysłane w całości') : `${Math.floor(f * 100)}%${r.napis ? ', ' + r.napis : ''}`;
-      const z = plik.wid, na = 248 * (od ? f : 1 - f);
-      await graj(240, (t) => { plik.wid = mix(z, na, smooth(t / 240)); if (st.plik[0] && !cicho()) { st.plik[0].wid = plik.wid; Object.assign(p, { hitF: plik.wid, hitB: -400, hy: 0, hit: .55 }); } });
-      clearTimeout(plik.cisza); if (!koniec) { plik.cisza = setTimeout(() => dodaj({ co: 'plik_stanal' }), 8000); return; }
+      const na = 248 * (od ? f : 1 - f);
+      // Postęp przychodzi co 300 ms, a jazda trwa dłużej, więc następny zastaje kartkę w ruchu. Dlatego nikt tu na nią nie czeka.
+      if (!koniec) { plik.cisza = setTimeout(() => dodaj({ co: 'plik_stanal' }), 8000); jedz(na, 500); return; }
+      await jedz(na, 240); const p = st.por[0];
       if (!cicho()) await graj(420, (t) => { if (od && st.plik[0]) { st.plik[0].wid = 248 + 52 * E.wyj(t / 420); st.plik[0].z = 5 + 5 * E.wyj(t / 420); } p.hit = .55 * (1 - seg(t, 0, 160)); p.o = 1 - E.dom(seg(t, 90, 320)); });
       await przerwa(2300); return GRA.plik_stanal();
     },
@@ -166,16 +178,18 @@
   let kolej = [], trwa = false;
   function dodaj(r) {
     r.o = performance.now();
-    if (r.co === 'plik') { const i = kolej.findIndex((x) => x.co === 'plik'); if (i >= 0) { kolej[i] = r; return; } } // liczy się tylko ostatni postęp
+    // Liczy się tylko ostatni postęp, a paczka, którą właśnie widać, ma pierwszeństwo przed innymi
+    if (r.co === 'plik') { const i = kolej.findIndex((x) => x.co === 'plik'); if (i >= 0) { if (r.nr === plik?.nr || kolej[i].nr !== plik?.nr) kolej[i] = r; return; } }
     // Gdy ekran był zablokowany, nikt nie chce oglądać wszystkich zaległych lotów po kolei
     if (kolej.length > 5) kolej = kolej.filter((x) => x.co === 'podmien' || x.co === 'schowaj' || x.co === 'domknij' || x.karta?.przyciski.length).concat({ co: 'domknij', o: r.o }); // szpara po pominiętym liście nie może zostać
-    kolej.push(r); obudz?.(); obudz = null; pracuj();
+    kolej.push(r); if (r.co !== 'plik') { obudz?.(); obudz = null; } pracuj();
   }
   async function pracuj() {
     if (trwa) return; trwa = true;
     for (;;) {
       while (kolej.length) {
         const r = kolej.shift(); if (r.co === 'list' && !r.karta.przyciski.length && performance.now() - r.o > 4000) { await GRA.domknij(); continue; }
+        if (plik && r.co !== 'plik') plik.jazda = null;
         try { await GRA[r.co]?.(r); } catch (e) { console.error(e); Ruch.reset(); lezaca = null; plik = null; uchylone = false; klikalna(null, null, false); }
       }
       await odejdz(); if (!kolej.length) break;

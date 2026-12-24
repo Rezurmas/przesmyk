@@ -122,10 +122,11 @@ impl Kontekst<'_> {
 
     /// Odbiorca ma całość. Ta wiadomość wystarczy, nawet gdy padliśmy tuż przed końcem wysyłania.
     pub fn paczka_doszla(&mut self, o: &Osoba, nr: &Nr) -> Result<()> {
-        if self.w.paczka(nr)?.is_some_and(|p| p.osoba == o.id && p.kierunek == Kierunek::Do && p.stan.otwarta()) {
+        if let Some(p) = self.w.paczka(nr)?.filter(|p| p.osoba == o.id && p.kierunek == Kierunek::Do && p.stan.otwarta()) {
             self.w.stan_paczki(nr, StanPaczki::Gotowa)?;
             self.w.usun_wychodzacy(nr)?;
             self.zrob(Skutek::PorzucPaczke(*nr));
+            self.zrob(Skutek::Ruch(ruch_pliku(&p, o, 1.0, None)));
             self.predkosc(o); // koniec „pełnej prędkości”, była tylko dla tego pliku
         }
         Ok(())
@@ -468,7 +469,8 @@ impl Watek {
                 let Some(p) = znana else { return }; // spóźniony postęp po wycofaniu
                 let w = self.pam.paczki.entry(nr).or_default();
                 *w = WLocie { zadanie: w.zadanie.take(), zrobione, mb_s: Some(mb_s), zostalo_s, sprawdza: false, nieudane: 0, urosla: w.urosla };
-                self.pokaz_plik(&p, zrobione as f64 / bajty.max(1) as f64, zostalo_s);
+                // Ostatni bajt to jeszcze nie koniec. O tym, że plik jest cały, mówi dopiero sprawdzenie.
+                self.pokaz_plik(&p, (zrobione as f64 / bajty.max(1) as f64).min(0.99), zostalo_s);
             }
             ZdarzeniePlikow::Sprawdzam { nr } => self.pam.paczki.entry(nr).or_default().sprawdza = true,
             ZdarzeniePlikow::OdNowa { nr, powod } => {
@@ -496,21 +498,27 @@ impl Watek {
 
     fn pokaz_plik(&mut self, p: &PaczkaWBazie, czesc: f64, zostalo_s: Option<u32>) {
         let Ok(Some(o)) = self.baza.widok().osoba(p.osoba) else { return };
-        let napis = match zostalo_s {
-            _ if czesc >= 1.0 => "gotowe".to_owned(),
-            Some(s) if s >= 60 => format!("jeszcze {} min", s.div_ceil(60)),
-            Some(s) => format!("jeszcze {s} s"),
-            None => String::new(),
-        };
-        self.wyslij_ruch(Ruch::Plik {
-            kierunek: p.kierunek,
-            strona: o.strona,
-            kod: o.kod,
-            nazwa: p.co.nazwa.clone(),
-            bajty: p.co.bajty,
-            czesc: czesc.clamp(0.0, 1.0) as f32,
-            napis,
-        });
+        self.wyslij_ruch(ruch_pliku(p, &o, czesc, zostalo_s));
+    }
+}
+
+fn ruch_pliku(p: &PaczkaWBazie, o: &Osoba, czesc: f64, zostalo_s: Option<u32>) -> Ruch {
+    let napis = match zostalo_s {
+        _ if czesc >= 1.0 => "gotowe".to_owned(),
+        Some(0) => "sprawdzam".to_owned(), // wszystkie bajty już są
+        Some(s) if s >= 60 => format!("jeszcze {} min", s.div_ceil(60)),
+        Some(s) => format!("jeszcze {s} s"),
+        None => String::new(),
+    };
+    Ruch::Plik {
+        nr: p.co.nr,
+        kierunek: p.kierunek,
+        strona: o.strona,
+        kod: o.kod.clone(),
+        nazwa: p.co.nazwa.clone(),
+        bajty: p.co.bajty,
+        czesc: czesc.clamp(0.0, 1.0) as f32,
+        napis,
     }
 }
 

@@ -254,7 +254,7 @@ pub trait Pliki: Send + Sync + 'static {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum ZdarzeniePlikow {
-    /// Najwyżej kilka razy na sekundę, w obu kierunkach. Bajty liczone po rozpakowaniu.
+    /// Najwyżej kilka razy na sekundę, w obu kierunkach. Bajty liczone po rozpakowaniu, razem z tymi, które dopiero lecą.
     Postep { nr: Nr, zrobione: u64, bajty: u64, mb_s: f32, zostalo_s: Option<u32> },
     /// Wszystko doszło, liczymy sumę całości.
     Sprawdzam { nr: Nr },

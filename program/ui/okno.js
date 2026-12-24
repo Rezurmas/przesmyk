@@ -103,7 +103,7 @@
       default: return [`${Math.floor(100 * k.zrobione / Math.max(1, k.bajty))}%`, k.mb_s && `${liczba(k.mb_s)} MB/s`, k.zostalo_s != null && `jeszcze ${zaIle(k.zostalo_s)}`].filter(Boolean).join(', ');
     }
   }
-  const kolejka = (o) => o.kolejka.length > 0 && h`<ul class="kolejka">${o.kolejka.map((k) => h`<li><span><b>${k.co === 'list' ? "List do Claude'a" : k.nazwa}</b><small>${postep(k)}</small></span>${k.kierunek === 'do' && h`<button type="button" class="b3" data-a="wycofaj" data-nr="${JSON.stringify(k.nr)}">Wycofaj</button>`}${k.stan === 'leci' && h`<i data-f="${k.zrobione / Math.max(1, k.bajty)}"></i>`}</li>`)}</ul>`;
+  const kolejka = (o) => o.kolejka.length > 0 && h`<ul class="kolejka">${o.kolejka.map((k) => h`<li data-id="${JSON.stringify(k.nr)}"><span><b>${k.co === 'list' ? "List do Claude'a" : k.nazwa}</b><small>${postep(k)}</small></span>${k.kierunek === 'do' && h`<button type="button" class="b3" data-a="wycofaj" data-nr="${JSON.stringify(k.nr)}">Wycofaj</button>`}${k.stan === 'leci' && h`<i data-f="${k.zrobione / Math.max(1, k.bajty)}"></i>`}</li>`)}</ul>`;
 
   const stoiBezDrogi = (o) => o.kolejka.some((k) => k.stan === 'czeka_na_droge');
 

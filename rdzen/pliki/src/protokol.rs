@@ -71,13 +71,17 @@ async fn blok(r: &mut Czytaj, najwyzej: usize) -> io::Result<Vec<u8>> {
     if n > najwyzej {
         return Err(zle());
     }
-    dokladnie(r, n).await
+    dokladnie(r, n, |_| {}).await
 }
 
 /// Pamięć rośnie razem z tym, co naprawdę przyszło, a nie z tym, co druga strona obiecała.
-pub async fn dokladnie(r: &mut Czytaj, n: usize) -> io::Result<Vec<u8>> {
+/// `doszlo` po każdej porcji dowiaduje się, ile jest już razem.
+pub async fn dokladnie(r: &mut Czytaj, n: usize, mut doszlo: impl FnMut(usize)) -> io::Result<Vec<u8>> {
     let mut b = Vec::with_capacity(n.min(1 << 20));
-    r.take(n as u64).read_to_end(&mut b).await?;
+    let mut r = r.take(n as u64);
+    while r.read_buf(&mut b).await? > 0 {
+        doszlo(b.len());
+    }
     if b.len() == n { Ok(b) } else { Err(io::ErrorKind::UnexpectedEof.into()) }
 }
 
