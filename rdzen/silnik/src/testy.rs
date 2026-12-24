@@ -755,6 +755,22 @@ async fn odpowiedz_czeka_gdy_claude_nie_czyta_od_razu() {
 // ---------------------------------------------------------------- pytania do nas
 
 #[tokio::test(flavor = "multi_thread")]
+async fn karta_pilnuje_pokazanej_rozmowy() {
+    let mut s = Swiat::nowy().await;
+    s.rozmowa("a", r"C:\projekty\sklep", ZdarzenieRozmowy::Wiadomosc, true).await;
+    s.rozmowa("b", r"C:\projekty\blog", ZdarzenieRozmowy::Start, false).await;
+    s.pyta(OLA, "gdzie jest sklep?").await;
+    let Some(Ruch::List { karta, .. }) = s.ruch.recv().await else { panic!() };
+    assert_eq!(karta.rozmowa.as_deref(), Some("a"));
+    s.rozmowa("b", r"C:\projekty\blog", ZdarzenieRozmowy::Wiadomosc, true).await;
+    s.az("w oknie jest już druga rozmowa", |st| st.czeka.iter().any(|x| x.rozmowa.as_deref() == Some("b"))).await;
+    s.s.z_karty(karta.przyciski[0].polecenie.clone());
+    s.chwila().await;
+    assert!(!s.uzyj_teraz("b", listy()).await.contains("gdzie jest sklep?"), "pytanie trafiło do innej rozmowy niż na karcie");
+    assert!(s.uzyj_teraz("a", listy()).await.contains("gdzie jest sklep?"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn pytanie_przez_karte_do_rozmowy_i_z_powrotem() {
     let mut s = Swiat::nowy().await;
     let nr = s.pyta(OLA, "jak działa koszyk?").await;

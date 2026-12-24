@@ -322,7 +322,24 @@ impl Watek {
         let widoczna = |w: &Self, id: i64| w.pam.karta.as_ref().is_some_and(|k| k.sprawa == Some(id));
         match z {
             ZKarty::Tak { sprawa } if widoczna(self, sprawa) => {
-                let w = self.klikniecie(sprawa, true);
+                // Ostatnia aktywna rozmowa mogła się zmienić, gdy karta leżała na ekranie.
+                let pokazana = self.pam.karta.as_ref().and_then(|k| k.karta.rozmowa.clone());
+                let w = if let Some(sesja) = pokazana {
+                    if !self.pam.otwarta(&sesja) {
+                        self.przerysuj_karte();
+                        return;
+                    }
+                    self.transakcja(|k| {
+                        k.w.rozmowa_sprawy(sprawa, &sesja)?;
+                        k.tak(sprawa)
+                    }).unwrap_or_else(nie_zapisane)
+                } else {
+                    self.przerysuj_karte();
+                    if self.pam.karta.as_ref().is_some_and(|k| k.karta.rozmowa.is_some()) {
+                        return;
+                    }
+                    self.klikniecie(sprawa, true)
+                };
                 self.po_kliknieciu(w);
             }
             ZKarty::Nie { sprawa } if widoczna(self, sprawa) => {
