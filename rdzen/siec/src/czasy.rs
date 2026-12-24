@@ -32,6 +32,7 @@ pub struct Czasy {
     /// Najczęściej co tyle zamykamy działający tor, żeby zadzwonić bliższym przekaźnikiem.
     pub przenosiny_co: Duration,
     pub zapora_co: Duration,
+    pub wyjscie_co: Duration,
 }
 
 impl Default for Czasy {
@@ -59,6 +60,7 @@ impl Default for Czasy {
             przekaznik_granica: s(5),
             przenosiny_co: s(600),
             zapora_co: s(600),
+            wyjscie_co: s(5),
         }
     }
 }

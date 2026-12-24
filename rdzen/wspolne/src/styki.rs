@@ -7,6 +7,7 @@ use std::{path::PathBuf, sync::Arc};
 
 use async_trait::async_trait;
 use bytes::Bytes;
+use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use tokio::{
     io::{AsyncRead, AsyncWrite},
@@ -141,8 +142,22 @@ pub enum ZdarzenieSieci {
     Internet { jest: bool },
     /// Ktoś nowy wpisał nasz kod.
     Pukanie(Spotkanie),
-    /// Windows nie wpuszcza połączeń do programu.
-    Zapora,
+    /// Czy Windows ma regułę, która nie wpuszcza połączeń do programu.
+    Zapora { blokuje: bool },
+    /// Bez `kto`: u nas. Bez `co`: już nic nie przeszkadza.
+    Przeszkoda { kto: Option<Klucz>, co: Option<Przeszkoda> },
+}
+
+/// Co po jednej ze stron zwykle zamyka drogę wprost, a człowiek może to sam zmienić. Znajomi mówią to sobie nawzajem.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Przeszkoda {
+    Vpn,
+    /// Internet z telefonu albo z karty SIM w komputerze.
+    Telefon,
+    /// Z nowszej wersji programu.
+    #[serde(other)]
+    Nieznana,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]

@@ -136,10 +136,16 @@ impl Watek {
             }
             ZdarzenieSieci::Internet { jest } => self.pam.internet = jest,
             ZdarzenieSieci::Pukanie(s) => self.ktos_puka(s),
-            ZdarzenieSieci::Zapora => {
-                let tekst = "Zapora systemu Windows nie wpuszcza połączeń do Przesmyku. Listy działają, ale pliki mogą nie ruszyć.".to_owned();
-                self.wykonaj(Skutek::Klopot(Klopot::do_zamkniecia("zapora".into(), None, tekst)));
+            ZdarzenieSieci::Zapora { blokuje } => {
+                self.pam.zapora = blokuje;
+                self.pam.klopoty.remove("zapora");
+                if blokuje {
+                    let tekst = format!("{} Listy działają, ale pliki mogą nie ruszyć.", teksty::ZAPORA);
+                    self.wykonaj(Skutek::Klopot(Klopot::do_zamkniecia("zapora".into(), None, tekst)));
+                }
             }
+            ZdarzenieSieci::Przeszkoda { kto, co: Some(co) } => _ = self.pam.przeszkody.insert(kto, co),
+            ZdarzenieSieci::Przeszkoda { kto, co: None } => _ = self.pam.przeszkody.remove(&kto),
         }
     }
 

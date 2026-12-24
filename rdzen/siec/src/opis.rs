@@ -93,6 +93,9 @@ pub fn opis(w: &Wezel) -> Vec<String> {
     if w.zmiany.zapora.load(Relaxed) {
         wynik.push("Zapora Windows: ma regułę, która blokuje ten program".into());
     }
+    if let (_, Some(co)) = w.przeszkoda() {
+        wynik.push(format!("Drogę wprost po naszej stronie utrudnia: {co:?}"));
+    }
     wynik.extend(w.wszyscy().iter().map(|o| o.opis()));
     wynik
 }

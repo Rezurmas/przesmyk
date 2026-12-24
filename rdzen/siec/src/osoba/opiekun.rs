@@ -61,9 +61,25 @@ impl Osoba {
                 decyzje.extend(t.wybor.pora());
             }
             self.wykonaj(&mut stan, tor, decyzje);
+            if pora {
+                self.powiedz_o_przeszkodzie(&mut stan, tor);
+            }
             self.moze_zadzwon(&mut stan, tor);
         }
         self.zglos_stan(&mut stan, true);
+    }
+
+    /// Zmiana zwykle zrywa połączenia, a z nimi ginie wiadomość o niej, więc każde główne mówi o bieżącym stanie od nowa.
+    fn powiedz_o_przeszkodzie(&self, stan: &mut Stan, tor: Tor) {
+        let (nr, jaka) = self.wezel.przeszkoda();
+        let t = stan.tor(tor);
+        let glowne = t.wybor.glowne();
+        if let Some(w) = glowne.and_then(|id| t.lacza.get_mut(&id))
+            && w.przeszkoda_nr != nr
+        {
+            w.przeszkoda_nr = nr;
+            self.wyslij(w.l.clone(), Sterowanie::Przeszkoda { kolejny: nr, jaka });
+        }
     }
 
     /// Żywe połączenie nie zmienia samo przekaźnika, choćby obie osoby przeniosły się już do bliższego. Gdy różnicę

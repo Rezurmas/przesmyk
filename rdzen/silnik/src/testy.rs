@@ -1263,6 +1263,34 @@ async fn plik_czeka_na_droge_wprost() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn rada_mowi_kto_co_ma_wylaczyc() {
+    let mut s = Swiat::nowy().await;
+    let rada = |s: &StanOkna| s.ludzie[0].droga.as_ref().and_then(|d| d.rada.clone()).unwrap_or_default();
+    s.lacze(OLA, StanLacza::Polaczono { wprost: false, ms: 60, zegar_ms: 0 }, Lacznosc::Polaczono).await;
+    s.az("rada bez znanej przeszkody", |s| rada(s).contains("w routerze")).await;
+    use Przeszkoda::{Nieznana, Telefon, Vpn};
+    for (kto, co, poczatek) in [
+        (Some(OLA), Some(Telefon), "Druga osoba ma internet z telefonu"),
+        (Some(OLA), Some(Vpn), "Druga osoba ma włączony VPN"),
+        (None, Some(Telefon), "Ten komputer ma internet z telefonu"),
+        (None, Some(Vpn), "Masz włączony VPN"),
+        // Gdy u nas jest już dobrze, widać, co zostało po drugiej stronie
+        (None, None, "Druga osoba ma włączony VPN"),
+        (Some(OLA), Some(Nieznana), "Może pomóc otwarcie przejścia w routerze"),
+        (Some(OLA), None, "Może pomóc otwarcie przejścia w routerze"),
+    ] {
+        s.z_sieci.send(ZdarzenieSieci::Przeszkoda { kto, co }).await.unwrap();
+        s.az(poczatek, |s| rada(s).starts_with(poczatek)).await;
+    }
+    s.z_sieci.send(ZdarzenieSieci::Zapora { blokuje: true }).await.unwrap();
+    s.az("zapora blokuje", |s| s.klopot.is_some() && rada(s).starts_with("Zapora")).await;
+    s.z_sieci.send(ZdarzenieSieci::Zapora { blokuje: false }).await.unwrap();
+    s.az("zapora już wpuszcza", |s| s.klopot.is_none() && rada(s).contains("w routerze")).await;
+    s.polacz(OLA).await;
+    s.az("wprost rada jest niepotrzebna", |s| rada(s).is_empty()).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn wiadomo_jak_skonczyl_sie_plik() {
     let mut s = Swiat::nowy().await;
     s.otworz("a").await;

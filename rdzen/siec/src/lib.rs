@@ -33,6 +33,7 @@ mod strumien;
 mod transport;
 mod wezel;
 mod wybor;
+mod wyjscie;
 mod zapora;
 
 use std::sync::Arc;

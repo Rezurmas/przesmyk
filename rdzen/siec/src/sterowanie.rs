@@ -6,6 +6,7 @@ use bytes::Bytes;
 use iroh::endpoint::Connection;
 use serde::{Deserialize, Serialize};
 use tokio::time::timeout;
+use wspolne::styki::Przeszkoda;
 
 use crate::{lacze::PRIORYTET_LISTU, ramka, strumien::Zrywany};
 
@@ -19,6 +20,8 @@ pub enum Sterowanie {
     Glowne { kolejny: u64 },
     /// Przeniosłem się do innego przekaźnika albo zmierzyłem czasy od nowa.
     Przekaznik { kolejny: u64, url: String, czasy: Vec<(String, u32)> },
+    /// Co u mnie zamyka teraz drogę wprost.
+    Przeszkoda { kolejny: u64, jaka: Option<Przeszkoda> },
     /// Jesteś tam? Odpowiedzią jest samo potwierdzenie odebrania pakietu.
     Puls,
     /// Z nowszej wersji programu.

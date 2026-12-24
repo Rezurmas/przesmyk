@@ -23,7 +23,7 @@ use tokio_util::{sync::CancellationToken, task::TaskTracker};
 use wspolne::{
     Klucz, Nr,
     protokol::{ALPN_DOM, ALPN_DRZWI, ALPN_ZAPAS, MAX_RAMKA},
-    styki::{BladSieci, Cel, Odbiorca, Predkosc, Siec, Spotkanie, Strumien, ZdarzenieSieci, Znajomy},
+    styki::{BladSieci, Cel, Odbiorca, Predkosc, Przeszkoda, Siec, Spotkanie, Strumien, ZdarzenieSieci, Znajomy},
     teraz_ms,
     tozsamosc::Tozsamosc,
 };
@@ -81,6 +81,8 @@ pub struct Wezel {
     pub internet: AtomicBool,
     pub zmiany: Zmiany,
     pub router: Router,
+    /// Numer rośnie przy każdej zmianie, także po ponownym uruchomieniu programu.
+    przeszkoda: Mutex<(u64, Option<Przeszkoda>)>,
 }
 
 #[derive(Clone)]
@@ -136,6 +138,7 @@ impl Wezel {
             obcych: Semaphore::new(OBCYCH),
             internet: AtomicBool::new(false),
             zmiany: Zmiany::default(),
+            przeszkoda: Mutex::new((uruchomienie, None)),
         })
     }
 
@@ -191,6 +194,26 @@ impl Wezel {
         let co = Sterowanie::Przekaznik { kolejny, url: p.url.to_string(), czasy: do_wyslania(&p.czasy) };
         for o in self.wszyscy() {
             o.powiedz(&co);
+        }
+    }
+
+    pub fn przeszkoda(&self) -> (u64, Option<Przeszkoda>) {
+        *self.przeszkoda.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Znajomym powiedzą o tym ich opiekunowie. Gdy przeszkoda zniknęła, od razu szukamy drogi wprost.
+    pub fn ustaw_przeszkode(&self, co: Option<Przeszkoda>) {
+        {
+            let mut p = self.przeszkoda.lock().unwrap_or_else(|e| e.into_inner());
+            if p.1 == co {
+                return;
+            }
+            *p = (p.0 + 1, co);
+        }
+        tracing::info!(?co, "zmieniło się to, co po naszej stronie zamyka drogę wprost");
+        self.zglos(ZdarzenieSieci::Przeszkoda { kto: None, co });
+        if co.is_none() {
+            self.wszyscy().iter().for_each(|o| o.gesto());
         }
     }
 

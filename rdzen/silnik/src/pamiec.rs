@@ -11,7 +11,7 @@ use wspolne::{
     okno::{Dokad, Karta, Klopot, Laczenie, OtwartaRozmowa, Wtyczka},
     protokol::DecyzjaPaczki,
     rura::Skrzynka,
-    styki::{Cel, DecyzjaSpotkania, StanLacza},
+    styki::{Cel, DecyzjaSpotkania, Przeszkoda, StanLacza},
 };
 
 #[derive(Default)]
@@ -19,6 +19,9 @@ pub struct Pamiec {
     pub rozmowy: HashMap<String, Zywa>,
     pub lacza: HashMap<Klucz, StanLacza>,
     pub internet: bool,
+    /// Co zamyka drogę wprost. Pod `None` jest to, co przeszkadza po naszej stronie.
+    pub przeszkody: HashMap<Option<Klucz>, Przeszkoda>,
+    pub zapora: bool,
     pub wtyczka: Option<Wtyczka>,
     /// Narzędzia, które czekają na odpowiedź na konkretne pytanie.
     pub narzedzia: HashMap<u64, Czekajace>,

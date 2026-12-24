@@ -5,7 +5,7 @@ use iroh::{Watcher, endpoint::Connection};
 use wspolne::{
     Klucz, Nr,
     protokol::{ALPN_DOM, ALPN_ZAPAS},
-    styki::{BladSieci, StanLacza, ZdarzenieSieci},
+    styki::{BladSieci, Przeszkoda, StanLacza, ZdarzenieSieci},
     tozsamosc::{Punkt, Tozsamosc},
 };
 
@@ -409,6 +409,33 @@ async fn przesiada_sie_na_droge_wprost_bez_zgubionego_listu() {
     let ile = az(S(12), "droga wprost", || a.wprost(b.ja) && b.wprost(a.ja)).await;
     println!("droga wprost po {ile:?}");
     assert_eq!(nadawca.await.expect("nadawca"), 0);
+    tokio::join!(a.siec.zamknij(), b.siec.zamknij());
+}
+
+/// Wyłączenie VPN-u zwykle zrywa połączenia, więc wiadomość o nim nie może przepaść razem z nimi.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn o_przeszkodzie_wie_tez_druga_osoba() {
+    let p = Przekaznik::nowy(MS(1)).await;
+    let (ta, tb) = dwoje();
+    let l = Lacze::nowe(Opis::default());
+    let urle = [p.url.clone()];
+    let mut a = strona(&ta, l.a.clone(), &urle, Czasy::default()).await;
+    let mut b = strona(&tb, l.b.clone(), &urle, Czasy::default()).await;
+    a.siec.osoby(vec![znajomy(&tb, Some(&p.url))]).await;
+    b.siec.osoby(vec![znajomy(&ta, Some(&p.url))]).await;
+    let slyszy = |od, x| move |z: &ZdarzenieSieci| matches!(z, ZdarzenieSieci::Przeszkoda { kto, co } if *kto == od && *co == x);
+    let vpn = Some(Przeszkoda::Vpn);
+    b.wezel.ustaw_przeszkode(vpn);
+    b.zdarzenie(S(1), slyszy(None, vpn)).await.expect("swój VPN");
+    a.zdarzenie(S(15), slyszy(Some(b.ja), vpn)).await.expect("VPN po drugiej stronie");
+    l.tnij(true);
+    p.tnij(true);
+    tokio::time::sleep(MS(200)).await;
+    b.wezel.ustaw_przeszkode(None);
+    az(S(15), "zerwanie", || !a.osoba(b.ja).is_some_and(|o| o.polaczona()) && !b.osoba(a.ja).is_some_and(|o| o.polaczona())).await;
+    l.tnij(false);
+    p.tnij(false);
+    a.zdarzenie(S(20), slyszy(Some(b.ja), None)).await.expect("VPN po drugiej stronie wyłączony");
     tokio::join!(a.siec.zamknij(), b.siec.zamknij());
 }
 

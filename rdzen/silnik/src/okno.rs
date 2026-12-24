@@ -13,6 +13,7 @@ use wspolne::{
 use crate::{
     KonfigSilnika,
     pamiec::{Pamiec, nazwa_folderu},
+    teksty,
 };
 
 pub fn stan(w: &Widok, pam: &Pamiec, k: &KonfigSilnika, numer: u64) -> Result<StanOkna> {
@@ -122,7 +123,10 @@ fn czlowiek(w: &Widok, pam: &Pamiec, o: &Osoba, pauza: bool, paczki: &[PaczkaWBa
             wprost: *wprost,
             ms: *ms,
             mb_s: moje().filter(|p| p.kierunek == Kierunek::Do).find_map(|p| pam.paczki.get(&p.co.nr)?.mb_s),
-            rada: (!wprost).then(|| "Pliki czekają na bezpośrednie połączenie. Może pomóc otwarcie portu w routerze albo wyłączenie VPN.".into()),
+            rada: (!wprost).then(|| {
+                let przeszkoda = |kto| pam.przeszkody.get(&kto).copied();
+                teksty::rada(przeszkoda(None), przeszkoda(Some(o.klucz)), pam.zapora).into()
+            }),
         }),
         _ => None,
     };

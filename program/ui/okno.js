@@ -104,6 +104,8 @@
   }
   const kolejka = (o) => o.kolejka.length > 0 && h`<ul class="kolejka">${o.kolejka.map((k) => h`<li><span><b>${k.co === 'list' ? "List do Claude'a" : k.nazwa}</b><small>${postep(k)}</small></span>${k.kierunek === 'do' && h`<button type="button" class="b3" data-a="wycofaj" data-nr="${JSON.stringify(k.nr)}">Wycofaj</button>`}${k.stan === 'leci' && h`<i data-f="${k.zrobione / Math.max(1, k.bajty)}"></i>`}</li>`)}</ul>`;
 
+  const stoiBezDrogi = (o) => o.kolejka.some((k) => k.stan === 'czeka_na_droge');
+
   function czekaRzad() {
     if (!S.czeka.length) return '';
     const typy = [...new Set(S.czeka.map((s) => s.typ))], co = typy.map((t) => { const n = S.czeka.filter((s) => s.typ === t).length; return n > 1 ? ile(n, RODZAJE[t].nazwa) : RODZAJE[t].nazwa[0]; });
@@ -170,14 +172,14 @@
     osoba: () => { const o = ten(), stoi = o.lacznosc === 'wstrzymano', jest = o.lacznosc === 'polaczono', d = o.droga; return h`${wroc('Znajomi')}
       <section class="kto">${wyc(o.kod, 76)}<div>${kto(o.imie)}<p>${o.kod}</p><p class="stan"><span class="${jest ? 'ok' : ''}">${DUZA(LACZNOSC[o.lacznosc])}</span>${!stoi && h`<button type="button" class="b3" data-a="wstrzymaj" aria-label="Wstrzymaj połączenie">Wstrzymaj</button>`}</p></div></section>
       ${S.pauza ? baner('Wszystkie połączenia wstrzymane.', 'pauza', 'Wznów') : o.stop && baner('Nic nie wejdzie ani nie wyjdzie.', 'wstrzymaj', 'Wznów')}
-      <section class="pliki"><div><button type="button" class="b1" data-a="plik" ${stoi ? 'disabled' : ''}>Wyślij plik</button><button type="button" class="b3" data-a="caly" ${stoi ? 'disabled' : ''}>Cały folder</button><button type="button" class="b3" data-a="odebrane" aria-label="Pokaż odebrane pliki">Odebrane</button></div>${klopot(o.klopot)}${kolejka(o)}</section>
+      <section class="pliki"><div><button type="button" class="b1" data-a="plik" ${stoi ? 'disabled' : ''}>Wyślij plik</button><button type="button" class="b3" data-a="caly" ${stoi ? 'disabled' : ''}>Cały folder</button><button type="button" class="b3" data-a="odebrane" aria-label="Pokaż odebrane pliki">Odebrane</button></div>${klopot(o.klopot)}${kolejka(o)}${d?.rada && stoiBezDrogi(o) && h`<p class="rada">${d.rada}</p>`}</section>
       <fieldset class="zgody"><legend>Gdy przyjdzie pytanie</legend>${TRYBY.map(([k, n]) => h`<label><input type="radio" name="oTryb2" value="${k}" ${o.tryb === k ? 'checked' : ''}>${n}</label>`)}${o.tryb === 'sam' && h`<div class="folderek">${folder(o.folder)}${!o.folder && h`<p>Dopóki go nie wybierzesz, pytania czekają na Ciebie.</p>`}</div>`}</fieldset>
       ${przel('czyta', o.czyta, 'Mój Claude od razu czyta odpowiedzi', 'Gdy wyłączone, czekają na Twoją zgodę')}
       ${przel('wpuszcza', o.wpuszcza, 'Pliki wchodzą bez pytania', 'Do 5 GB na dobę, większe czekają na zgodę')}
       <details ${rozwin ? 'open' : ''}><summary>Więcej</summary><div>
         <p class="strona"><label for="oStr">Przejście otwiera się</label><select id="oStr">${opcja('prawa', 'z prawej strony', o.strona === 'prawa')}${opcja('lewa', 'z lewej strony', o.strona === 'lewa')}</select></p>
         <p class="strona"><label for="oLim">Wysyłanie najwyżej</label><select id="oLim">${opcja('', 'bez limitu', !o.limit_mbit)}${[5, 10, 20, 50, 100, 300].concat(o.limit_mbit && ![5, 10, 20, 50, 100, 300].includes(o.limit_mbit) ? [o.limit_mbit] : []).map((n) => opcja(n, `${n} Mb/s`, o.limit_mbit === n))}</select></p>
-        ${jest && d && (d.wprost ? h`<p>Prosto między komputerami, ${d.ms} ms w obie strony.${d.mb_s ? ` Ostatnio wysyłanie szło ${liczba(d.mb_s)} MB/s.` : ''}</p>` : h`<p>Listy idą przez serwer pośredni, ${d.ms} ms w obie strony. Pliki czekają na bezpośrednie połączenie.${d.rada ? ' ' + d.rada : ''}</p><button type="button" class="b3" data-a="port">Poproś router o przejście</button>`)}
+        ${jest && d && (d.wprost ? h`<p>Prosto między komputerami, ${d.ms} ms w obie strony.${d.mb_s ? ` Ostatnio wysyłanie szło ${liczba(d.mb_s)} MB/s.` : ''}</p>` : h`<p>Listy idą przez serwer pośredni, ${d.ms} ms w obie strony. Pliki czekają na bezpośrednie połączenie.${d.rada && !stoiBezDrogi(o) ? ' ' + d.rada : ''}</p><button type="button" class="b3" data-a="port">Poproś router o przejście</button>`)}
         <button type="button" class="b3" data-a="usun">Usuń kontakt</button></div></details>`; },
 
     usun: () => { const o = ten(); return h`<div class="srodek">${wyc(o.kod, 84)}<h2>Usunąć ten kontakt?</h2><p>Połączenie się zamknie, a niewysłane listy i pliki przepadną. To, co już odebrane, zostanie na dysku.</p><div class="rzad"><button type="button" class="b1" data-a="usunTak">Usuń</button><button type="button" class="b2" data-a="zostaw">Zostaw</button></div></div>`; },

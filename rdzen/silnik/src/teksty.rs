@@ -1,7 +1,9 @@
 //! Zdania, które układa program. Bez odmieniania imion i bez zgadywania płci.
 
 use baza::WynikPytania;
-use wspolne::Nr;
+use wspolne::{Nr, styki::Przeszkoda};
+
+pub const ZAPORA: &str = "Zapora systemu Windows nie wpuszcza połączeń do Przesmyku.";
 
 /// Numer listu dla ludzi i dla Claude'a.
 pub fn numer(n: &Nr) -> String {
@@ -17,6 +19,20 @@ pub fn rozmiar(b: u64) -> String {
     };
     let t = if n < 10.0 { format!("{n:.1}") } else { format!("{n:.0}") };
     format!("{} {j}", t.trim_end_matches(".0").replace('.', ","))
+}
+
+/// Co zrobić, gdy pliki czekają na drogę wprost. Najpierw to, co człowiek może zmienić u siebie, a zapora na końcu, bo
+/// na zaczęte przez nas rozmowy zwykle pozwala.
+pub fn rada(u_mnie: Option<Przeszkoda>, u_niej: Option<Przeszkoda>, zapora: bool) -> &'static str {
+    use Przeszkoda::{Telefon, Vpn};
+    match (u_mnie, u_niej) {
+        (Some(Vpn), _) => "Masz włączony VPN. Wyłącz go na chwilę, a pliki powinny ruszyć same.",
+        (Some(Telefon), _) => "Ten komputer ma internet z telefonu. Przełącz go na domowy, a pliki powinny ruszyć same.",
+        (_, Some(Vpn)) => "Druga osoba ma włączony VPN. Poproś o wyłączenie go na chwilę, a pliki powinny ruszyć same.",
+        (_, Some(Telefon)) => "Druga osoba ma internet z telefonu. Gdy przełączy się na domowy, pliki powinny ruszyć same.",
+        _ if zapora => ZAPORA,
+        _ => "Może pomóc otwarcie przejścia w routerze, u Ciebie albo u drugiej osoby.",
+    }
 }
 
 /// „1 plik”, „3 pliki”, „12 plików”.

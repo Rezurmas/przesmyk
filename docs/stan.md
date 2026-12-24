@@ -12,6 +12,7 @@ Każdy warunek przyjęcia ma tu jeden wiersz. **Tak** znaczy: jest polecenie, kt
 | Odmowa zapory jest wyjaśniona w oknie | nie | |
 | Parowanie: te same słowa po obu stronach, podsłuch w środku widać | tak | `cargo test -p spotkanie`: 19 z 19, prawdziwe połączenia przez przekaźnik na jednym komputerze. Listy słów są ostateczne i pilnuje ich `cargo test -p wspolne wzorzec` |
 | Obcy nie poznaje adresu IP | tak | `cargo test -p siec drzwi_nie_zdradzaja_adresu` i `cargo test -p spotkanie wizytowka_bez_adresu_ip`, na jednym komputerze |
+| Gdy pliki nie mają drogi, program mówi, czy to VPN, czy internet z telefonu, i u kogo | częściowo | `cargo test -p siec wyjscie`: 13 opisów kart sieciowych i odczyt karty z tego komputera. `cargo test -p siec o_przeszkodzie`: druga osoba dowiaduje się o zmianie, nawet gdy ta zmiana zerwała połączenie. `cargo test -p silnik rada_mowi`: właściwe zdanie w oknie. Bez prawdziwego VPN-u i bez prawdziwego telefonu |
 | Dwa prawdziwe domy | nie | potrzebny drugi komputer |
 
 ## Etap 2. Claude po obu stronach
@@ -27,7 +28,7 @@ Każdy warunek przyjęcia ma tu jeden wiersz. **Tak** znaczy: jest polecenie, kt
 
 | Warunek | Sprawdzone | Czym i z jakim wynikiem |
 |---|---|---|
-| Główne okno wygląda jak makieta, ze wszystkimi ekranami | tak | `node narzedzia/sprawdz-okno.mjs`: 36 ekranów w dwóch wysokościach, także z bardzo długim i złośliwym imieniem. Prawdziwe okno obejrzane na jednym ekranie bez powiększenia |
+| Główne okno wygląda jak makieta, ze wszystkimi ekranami | tak | `node narzedzia/sprawdz-okno.mjs`: 37 ekranów w dwóch wysokościach, także z bardzo długim i złośliwym imieniem. Prawdziwe okno obejrzane na jednym ekranie bez powiększenia |
 | Dwa programy poznają się i rozmawiają przez swoje okna | częściowo | ręczna próba 24.12.2026 na jednym komputerze, przez publiczne przekaźniki: poznanie po kodzie, pytanie, odpowiedź wpisana ręcznie, wstrzymanie, wznowienie i ponowne połączenie po starcie. Potem pliki: film 60 MB z postępem w obu oknach, folder, zgoda i odmowa na karcie, wiadomość o odmowie u nadawcy i folder z odebranymi plikami. Kliknięcia wysyłał skrypt. Bez dwóch domów |
 | Przejście przy brzegu ekranu i karta | częściowo | `node narzedzia/sprawdz-przejscie.mjs`: 15 scen na udawanym zegarze, z prawej i z lewej strony, bez ruchu i bez karty graficznej. Rozłożona karta różni się od narysowanej o najwyżej 5 pikseli o niewidoczny odcień. Ręczna próba dwóch programów na jednym ekranie: okna stają przy właściwych brzegach i wracają poza ekran, karta staje w wyliczonym miejscu z właściwą treścią, miejsce obok niej należy do programu pod spodem, a klawiatura zostaje tam, gdzie była. Samego lotu w prawdziwym programie nikt jeszcze nie oglądał, a „Odpisz” nacisnął skrypt, nie myszka. Bez drugiego monitora, powiększenia ekranu i gier na pełnym ekranie |
 | Przypadkowe kliknięcie w wysuwającą się kartę nic nie robi | częściowo | ta sama próba: pierwsze pół sekundy nie liczy się, a potem przycisk wysyła dokładnie jedno polecenie. Wybór rozmowy na karcie nie był klikany w prawdziwym programie |
@@ -60,9 +61,9 @@ To jeszcze nie są warunki przyjęcia, tylko próby pojedynczych części, 24.12
 
 | Część | Wynik | Czego w tych próbach nie ma |
 |---|---|---|
-| Serce programu (`silnik`) | 58 z 58 | prawdziwej sieci, plików i Claude'a: są udawane |
+| Serce programu (`silnik`) | 59 z 59 | prawdziwej sieci, plików i Claude'a: są udawane |
 | Zapis na dysku (`baza`) | 11 z 11 | zabijania programu w losowych chwilach. To sprawdza paczka `proby` |
-| Łączenie (`siec`) | 55 z 55 | prawdziwych routerów, kart sieciowych, uśpienia i wielu godzin pracy |
+| Łączenie (`siec`) | 58 z 58 | prawdziwych routerów, kart sieciowych, uśpienia i wielu godzin pracy |
 | Przesyłanie plików (`pliki`) | 56 z 56 | prawdziwej sieci: łącze jest udawane. Z prawdziwą siecią sprawdza to `przesylka` w paczce `proby` |
 | Pierwsze spotkanie (`spotkanie`) | 19 z 19 | dwóch prawdziwych domów. Trzy publiczne serwery wizytówek przyjęły i oddały próbną (`--ignored`) |
 | Claude Code (`klod`) | 13 z 13 | prawdziwego modelu. Z prawdziwym programem `claude` sprawdza to paczka `proby` |
@@ -71,5 +72,5 @@ To jeszcze nie są warunki przyjęcia, tylko próby pojedynczych części, 24.12
 ## Czego jeszcze nie ma
 
 - Instalatora i aktualizacji.
-- Rozpoznawania VPN-u i internetu z telefonu, z podpowiedzią, co zrobić.
+- Zgadywania portu, które czasem otwiera drogę przez trudny router.
 - Okna otwieranego przy zegarze i upuszczania plików na okno.

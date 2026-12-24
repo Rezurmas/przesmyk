@@ -12,7 +12,7 @@ use wspolne::styki::ZdarzenieSieci;
 use crate::{
     przekazniki,
     wezel::{NaszPrzekaznik, Wezel},
-    zapora,
+    wyjscie, zapora,
 };
 
 const PRZERWA: Duration = Duration::from_secs(1);
@@ -27,6 +27,7 @@ impl Wezel {
             tokio::spawn(self.clone().zegar()),
             tokio::spawn(self.clone().adresy()),
             tokio::spawn(self.clone().zapora()),
+            tokio::spawn(self.clone().wyjscie()),
         ];
         let koniec = self.koniec.clone();
         self.zadania.spawn(async move {
@@ -150,17 +151,30 @@ impl Wezel {
         }
     }
 
+    /// Często, bo to tylko odczyt z pamięci, a podpowiedź ma zniknąć zaraz po wyłączeniu VPN-u.
+    async fn wyjscie(self: Arc<Self>) {
+        if self.petla {
+            return;
+        }
+        loop {
+            let Ok(co) = tokio::task::spawn_blocking(wyjscie::przeszkoda).await else { return };
+            self.ustaw_przeszkode(co);
+            tokio::time::sleep(self.czasy.wyjscie_co).await;
+        }
+    }
+
     async fn zapora(self: Arc<Self>) {
-        let mut zgloszona = false;
+        let mut blokowala = false;
         loop {
             // COM i setki reguł zajmują chwilę, więc osobny wątek.
             let blokuje = tokio::task::spawn_blocking(zapora::blokuje_nas).await;
             match blokuje {
                 Ok(Ok(blokuje)) => {
-                    if blokuje && !zgloszona {
-                        self.zglos(ZdarzenieSieci::Zapora);
+                    if blokuje != blokowala {
+                        tracing::info!(blokuje, "zapora Windows");
+                        self.zglos(ZdarzenieSieci::Zapora { blokuje });
                     }
-                    zgloszona = blokuje;
+                    blokowala = blokuje;
                     self.zmiany.zapora.store(blokuje, Relaxed);
                 }
                 Ok(Err(e)) => tracing::debug!(kod = e.code().0, "nie da się odczytać reguł zapory"),

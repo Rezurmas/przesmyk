@@ -21,7 +21,7 @@ use tokio::{
 use tokio_util::task::TaskTracker;
 use wspolne::{
     Klucz, Nr,
-    styki::{Predkosc, PunktZnany, StanLacza, ZdarzenieSieci, Znajomy},
+    styki::{Predkosc, Przeszkoda, PunktZnany, StanLacza, ZdarzenieSieci, Znajomy},
     tozsamosc::PunktPodpisany,
 };
 
@@ -72,6 +72,8 @@ struct Stan {
     przekaznik: Option<RelayUrl>,
     przekaznik_nr: u64,
     czasy: HashMap<RelayUrl, u32>,
+    przeszkoda: Option<Przeszkoda>,
+    przeszkoda_nr: u64,
     predkosc: Predkosc,
     /// Adresy, spod których ostatnio działała droga wprost. Tylko w pamięci.
     adresy: Vec<SocketAddr>,
@@ -98,6 +100,8 @@ struct Wpis {
     cisza: Duration,
     zapytane: bool,
     proba_trwa: bool,
+    /// Numer przeszkody, o której to połączenie już powiedziało.
+    przeszkoda_nr: u64,
 }
 
 /// Którędy może iść list.
@@ -157,6 +161,8 @@ impl Osoba {
                 przekaznik: z.przekaznik.as_deref().and_then(|u| przekazniki::od_znajomego(u, wezel.petla)),
                 przekaznik_nr: 0,
                 czasy: HashMap::new(),
+                przeszkoda: None,
+                przeszkoda_nr: 0,
                 predkosc: wezel.predkosc(&z.klucz),
                 adresy: vec![],
                 tor_dom: TorStan::nowy(decyduje),
@@ -249,6 +255,7 @@ impl Osoba {
             cisza: Duration::ZERO,
             zapytane: false,
             proba_trwa: l.proba,
+            przeszkoda_nr: 0,
         };
         let t = stan.tor(tor);
         t.lacza.insert(l.id, wpis);
@@ -351,7 +358,17 @@ impl Osoba {
                 }
                 self.wezel.przekazniki_od_nowa.notify_one();
             }
-            Sterowanie::Przekaznik { .. } | Sterowanie::Puls | Sterowanie::Nieznane => {}
+            Sterowanie::Przeszkoda { kolejny, jaka } if kolejny > stan.przeszkoda_nr => {
+                stan.przeszkoda_nr = kolejny;
+                if std::mem::replace(&mut stan.przeszkoda, jaka) != jaka {
+                    self.wezel.zglos(ZdarzenieSieci::Przeszkoda { kto: Some(self.klucz), co: jaka });
+                    if jaka.is_none() {
+                        drop(stan);
+                        self.gesto();
+                    }
+                }
+            }
+            Sterowanie::Przekaznik { .. } | Sterowanie::Przeszkoda { .. } | Sterowanie::Puls | Sterowanie::Nieznane => {}
         }
     }
 
