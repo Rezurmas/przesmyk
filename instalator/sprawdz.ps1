@@ -1,16 +1,18 @@
 # Sprawdza gotowy instalator: instalację, aktualizację i odinstalowanie, także gdy otwarta rozmowa z Claude Code używa naszego pliku.
 #
 #   pwsh instalator/sprawdz.ps1 <instalator>                 na koncie, które uruchomiło skrypt
+#   pwsh instalator/sprawdz.ps1 <instalator> -Poprzedni <instalator>  najpierw przejście z tamtej wersji
 #   pwsh instalator/sprawdz.ps1 <instalator> -NoweKonto      na nowym koncie bez praw administratora
 #   pwsh instalator/sprawdz.ps1 <instalator> -Okna <folder>  przez okna jak człowiek, z obrazkami, przy powiększeniu 100, 125 i 150%
 #
 # Naprawdę instaluje Przesmyk i kasuje jego dane, dlatego działa tylko na jednorazowym Windowsie GitHuba.
 #Requires -Version 7.4
-param([Parameter(Mandatory)][string]$Instalator, [switch]$NoweKonto, [string]$Okna)
+param([Parameter(Mandatory)][string]$Instalator, [switch]$NoweKonto, [string]$Okna, [string]$Poprzedni)
 
 $ErrorActionPreference = 'Stop'
 if ($env:GITHUB_ACTIONS -ne 'true') { throw 'Ten skrypt kasuje Przesmyk razem z danymi, więc poza GitHubem nic nie robi.' }
 $Instalator = (Resolve-Path $Instalator).Path
+if ($Poprzedni) { $Poprzedni = (Resolve-Path $Poprzedni).Path }
 # Folder tego konta będzie miał w nazwie spację i polskie litery, tak jak u wielu ludzi
 $zwykleKonto = 'Łucja Żółw'
 
@@ -89,13 +91,13 @@ function Odinstaluj([string[]]$dodatkowe) {
 }
 
 # Tak wygląda otwarta rozmowa z Claude Code: mały program działa z zainstalowanego pliku, dopóki ona trwa
-function Rozmowa {
+function Rozmowa([string]$wersja) {
     $s = [Diagnostics.ProcessStartInfo]::new($mcp, 'serwer')
     $s.RedirectStandardInput = $s.RedirectStandardOutput = $true
     $p = [Diagnostics.Process]::Start($s)
     $p.StandardInput.WriteLine('{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"proba","version":"1"}}}')
     $odpowiedz = $p.StandardOutput.ReadLineAsync()
-    Sprawdz 'narzędzie dla Claude Code odpowiada' ($odpowiedz.Wait(20000) -and $odpowiedz.Result -match '"name":"przesmyk"')
+    Sprawdz "narzędzie dla Claude Code odpowiada $wersja" ($odpowiedz.Wait(20000) -and $odpowiedz.Result -match "`"name`":`"przesmyk`".*`"version`":`"$([regex]::Escape($wersja))")
     $p
 }
 
@@ -291,6 +293,33 @@ public struct Punkt { public int X, Y; }
     if ($zle) { Obrazek 'na-koncu' 'nic' }
 }
 else {
+    if ($Poprzedni) {
+        $tozsamosc = "$env:LOCALAPPDATA\Przesmyk\tozsamosc.bin"
+        $ruszyl = { param($wersja) Get-ChildItem "$env:LOCALAPPDATA\Przesmyk\dziennik" -ErrorAction Ignore | Select-String "start wersja=\W*$([regex]::Escape($wersja))\b" -Quiet }
+        $stara, $nowa = foreach ($p in $Poprzedni, $Instalator) { "$((Get-Item $p).VersionInfo.ProductVersion)".Trim() }
+
+        Write-Host "Przejście z wersji $stara na $nowa, przy działającym programie i otwartej rozmowie"
+        Sprawdz 'stary instalator skończył bez błędu' ((Uruchom $Poprzedni $cicho) -eq 0)
+        Start-Process $program '--cicho'
+        Sprawdz "wersja $stara ruszyła i ma swój kod" (Czekaj { (Test-Path $tozsamosc) -and (& $ruszyl $stara) } 60)
+        $kod = (Get-FileHash $tozsamosc).Hash
+        $stary = (Get-Process przesmyk).Id
+        $rozmowa = Rozmowa $stara
+        Sprawdz 'nowy instalator skończył bez błędu' ((Uruchom $Instalator $cicho) -eq 0)
+        Sprawdz 'stary program się zamknął' (-not (Get-Process -Id $stary -ErrorAction Ignore))
+        Sprawdz 'rozmowa trwa' (-not $rozmowa.HasExited)
+        $druga = Rozmowa $nowa
+        Sprawdz "program ma wersję $nowa" ("$((Get-Item $program).VersionInfo.ProductVersion)".Trim() -eq $nowa)
+        Sprawdz "na liście zainstalowanych aplikacji jest jeden Przesmyk, $nowa" ((Get-ItemPropertyValue "HKCU:\$wpis" DisplayVersion) -eq $nowa)
+        Start-Process $program '--cicho'
+        Sprawdz "wersja $nowa ruszyła na starych danych" (Czekaj { & $ruszyl $nowa } 60)
+        Sprawdz 'kod został ten sam' ((Get-FileHash $tozsamosc).Hash -eq $kod)
+        Sprawdz 'program zamyka się na prośbę' ((Uruchom $program '--zakoncz') -eq 0)
+        $rozmowa.Kill(); $druga.Kill()
+        Sprawdz 'odinstalowanie skończyło się bez błędu' ((Odinstaluj '/USUNDANE') -eq 0)
+        Zniknal
+    }
+
     New-Item $dane, $odebrane -ItemType File -Force | Out-Null
 
     Write-Host 'Instalacja'

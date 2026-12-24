@@ -75,8 +75,14 @@ jobs:
             target/release
           key: ${{ steps.biblioteki.outputs.cache-primary-key }}
 
+      # Ludzie mają na komputerach to wydanie, więc z niego musi się dać przejść na nowe
+      - name: Pobierz ostatnie publiczne wydanie
+        run: |
+          New-Item poprzednie -ItemType Directory | Out-Null
+          Invoke-WebRequest "https://github.com/$env:GITHUB_REPOSITORY/releases/latest/download/Przesmyk-instalator.exe" -OutFile poprzednie/instalator.exe
+
       - name: Zainstaluj, zaktualizuj i odinstaluj
-        run: ./instalator/sprawdz.ps1 target/instalator/Przesmyk-instalator.exe
+        run: ./instalator/sprawdz.ps1 target/instalator/Przesmyk-instalator.exe -Poprzedni poprzednie/instalator.exe
         timeout-minutes: 10
 
       # Następne sprawdzenia nie czekają na wynik poprzednich, żeby jedno uruchomienie pokazało wszystkie kłopoty

@@ -91,6 +91,30 @@ async fn wtyczka_wchodzi_i_wychodzi() {
     k.c.zamknij().await;
 }
 
+/// Po aktualizacji pliki wtyczki mają nowy numer, a Claude Code zapamiętał stary. Rozmowa ma działać bez dodawania wtyczki od nowa.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "potrzebuje prawdziwego Claude Code"]
+async fn wtyczka_dziala_po_zmianie_numeru() {
+    let s = Swiat::nowy().await;
+    let k = s.komputer("Ola", Api::nowe(cisza).await, Czasy::default()).await;
+    k.az("bez wtyczki", |s| s.wtyczka == Wtyczka::Pytaj).await;
+    k.dodaj_wtyczke().await;
+    let opis = k.folder.join("dane/wtyczka/przesmyk/.claude-plugin/plugin.json");
+    let (stary, nowy) = (format!("\"{}\"", env!("CARGO_PKG_VERSION")), "\"99.0.0\"");
+    let tekst = fs::read_to_string(&opis).unwrap();
+    assert!(tekst.contains(&stary), "{tekst}");
+    fs::write(&opis, tekst.replace(&stary, nowy)).unwrap();
+    let mut r = k.rozmowa(&praca(&s));
+    r.napisz("cześć").await;
+    assert_eq!(r.tura().await, "OK");
+    let widzi = narzedzia(&k.api.prosby()[0]);
+    for n in [ZAPYTAJ, LISTY, ODPOWIEDZ] {
+        assert!(widzi.iter().any(|x| x == n), "{n}: {widzi:?}");
+    }
+    k.az("rozmowa na liście", |s| s.rozmowy.iter().any(|r| r.folder == "praca")).await;
+    k.c.zamknij().await;
+}
+
 /// Prawdziwy program z tym samym poleceniem, którego używa odinstalowanie.
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "potrzebuje prawdziwego Claude Code"]

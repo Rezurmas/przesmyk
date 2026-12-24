@@ -8,7 +8,7 @@ Twój Claude pyta Claude'a drugiej osoby, a odpowiedź wraca do tej samej rozmow
 
 ## Stan
 
-Pierwsza wersja, 0.1.0 dla Windows 11, jest do pobrania na [stronie](https://rezurmas.github.io/przesmyk/) i w [wydaniach](https://github.com/Rezurmas/przesmyk/releases/latest). Instalator nie potrzebuje praw administratora. Program nie ma jeszcze podpisu cyfrowego, więc Windows przed nim ostrzega.
+Program dla Windows 11 jest do pobrania na [stronie](https://rezurmas.github.io/przesmyk/) i w [wydaniach](https://github.com/Rezurmas/przesmyk/releases/latest). Instalator nie potrzebuje praw administratora. Program nie ma jeszcze podpisu cyfrowego, więc Windows przed nim ostrzega.
 
 W próbach na jednym komputerze działa:
 
