@@ -84,6 +84,8 @@ impl Siec for FSiec {
 
 #[derive(Default)]
 struct FPliki {
+    wstrzymaj_przyjecie: AtomicBool,
+    brama: Mutex<Option<Arc<tokio::sync::Semaphore>>>,
     bajty: Mutex<u64>,
     przyjete: Mutex<Vec<Paczka>>,
     wyslane: Mutex<Vec<Nr>>,
@@ -106,10 +108,17 @@ impl Pliki for FPliki {
             return Err(e);
         }
         self.wyslane.lock().unwrap().push(nr);
+        let brama = self.brama.lock().unwrap().clone();
+        if let Some(b) = brama {
+            b.acquire().await.unwrap().forget();
+        }
         Ok(())
     }
     async fn przyjmij(&self, _: Klucz, co: Paczka, _: PathBuf) -> Result<(), BladPlikow> {
         self.przyjete.lock().unwrap().push(co);
+        if self.wstrzymaj_przyjecie.load(Ordering::SeqCst) {
+            std::future::pending::<()>().await;
+        }
         Ok(())
     }
     async fn strumien(&self, _: Klucz, _: Strumien) {}
@@ -551,6 +560,28 @@ async fn luka_po_wycofanym_nie_zatrzymuje() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn wycofane_przed_odczytem_nie_zajmuje_skrzynki() {
+    let s = Swiat::nowy().await;
+    let tekst = "a".repeat(128 * 1024);
+    let nr = s.pyta(OLA, &tekst).await;
+    s.list(OLA, Nr::losowy(), 2, Tresc::Wycofane { ktore: vec![nr], wygasly: false }).await.unwrap();
+    s.chwila().await;
+    let baza = Baza::otworz(&s.plik).unwrap();
+    let p = baza.widok().pytanie(Kierunek::Od, O, &nr).unwrap().unwrap();
+    assert!(p.tekst.is_empty(), "pozostała treść nieprzeczytanego pytania");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn nazwa_zalacznika_ma_granice() {
+    let mut s = Swiat::nowy().await;
+    let z = Zalacznik { paczka: Nr::losowy(), nazwa: "a".repeat(5000), bajty: 1 };
+    let t = Tresc::Pytanie { tekst: "Co w pliku?".into(), zalaczniki: vec![z], czlowiek: true };
+    s.list(OLA, Nr::losowy(), 1, t).await.unwrap();
+    let x = s.sprawa(TypSprawy::Pytanie).await;
+    assert!(x.zalaczniki[0].nazwa.len() < 5000, "okno dostało pełną zbyt długą nazwę");
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn skrzynka_pelna_nic_nie_gubi() {
     let mut s = Swiat::nowy().await;
     for _ in 0..500 {
@@ -678,7 +709,7 @@ async fn dwie_rozmowy_w_jednym_folderze() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn druga_i_cudza_odpowiedz_pominieta() {
-    let mut s = Swiat::nowy().await;
+    let mut s = Swiat::z_czasami(Czasy { narzedzie: Duration::from_secs(5), ..krotkie() }).await;
     s.otworz("a").await;
     let (nr, w) = s.zapytaj("a", "Ola", "kto pierwszy?").await;
     // Bartek zna numer, ale to nie jego pytano
@@ -686,7 +717,7 @@ async fn druga_i_cudza_odpowiedz_pominieta() {
     s.odpowiada(OLA, nr, "pierwsza").await;
     s.odpowiada(OLA, nr, "druga").await;
     let t = s.wynik(w).await;
-    assert!(t.contains("pierwsza") && !t.contains("Bartek"));
+    assert!(t.contains("pierwsza") && !t.contains("Bartek"), "{t}");
     s.chwila().await;
     assert!(s.uzyj_teraz("a", listy()).await.contains("Nic nowego"));
     assert!(!s.uzyj_teraz("a", Co::Listy { numer: Some(nr.krotko()) }).await.contains("druga"));
@@ -746,6 +777,12 @@ async fn odpowiedz_czeka_gdy_claude_nie_czyta_od_razu() {
     assert!(!s.uzyj_teraz("a", listy()).await.contains("hasła"));
     assert!(!s.uzyj_teraz("a", Co::Listy { numer: Some(nr.krotko()) }).await.contains("hasła"));
     let x = s.sprawa(TypSprawy::Odpowiedz).await;
+    // Numery z obu kierunków mogą się pokryć. Wycofanie pytania nie zastępuje zgody na odczyt.
+    s.list(OLA, nr, 2, pytanie("drugie pytanie")).await.unwrap();
+    s.list(OLA, Nr::losowy(), 3, Tresc::Wycofane { ktore: vec![nr], wygasly: false }).await.unwrap();
+    s.chwila().await;
+    assert!(s.czeka().iter().any(|sprawa| sprawa.id == x.id), "zniknęła zgoda na odczyt odpowiedzi");
+    assert!(!s.uzyj_teraz("a", listy()).await.contains("hasła"));
     s.zrob(Polecenie::Nie { sprawa: x.id }).await;
     s.chwila().await;
     assert!(s.dzwonki("a").is_empty());
@@ -753,6 +790,73 @@ async fn odpowiedz_czeka_gdy_claude_nie_czyta_od_razu() {
 }
 
 // ---------------------------------------------------------------- pytania do nas
+
+#[tokio::test(flavor = "multi_thread")]
+async fn karta_pilnuje_pokazanej_rozmowy() {
+    let mut s = Swiat::nowy().await;
+    s.rozmowa("a", r"C:\projekty\sklep", ZdarzenieRozmowy::Wiadomosc, true).await;
+    s.rozmowa("b", r"C:\projekty\blog", ZdarzenieRozmowy::Start, false).await;
+    s.pyta(OLA, "gdzie jest sklep?").await;
+    let Some(Ruch::List { karta, .. }) = s.ruch.recv().await else { panic!() };
+    assert_eq!(karta.rozmowa.as_deref(), Some("a"));
+    s.rozmowa("b", r"C:\projekty\blog", ZdarzenieRozmowy::Wiadomosc, true).await;
+    s.az("w oknie jest już druga rozmowa", |st| st.czeka.iter().any(|x| x.rozmowa.as_deref() == Some("b"))).await;
+    s.s.z_karty(karta.przyciski[0].polecenie.clone());
+    s.chwila().await;
+    assert!(!s.uzyj_teraz("b", listy()).await.contains("gdzie jest sklep?"), "pytanie trafiło do innej rozmowy niż na karcie");
+    assert!(s.uzyj_teraz("a", listy()).await.contains("gdzie jest sklep?"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn karta_bez_wskazanej_rozmowy_otwiera_okno() {
+    let mut s = Swiat::nowy().await;
+    s.otworz("a").await;
+    s.zrob(Polecenie::Dokad { dokad: Dokad::Ja }).await;
+    s.pyta(OLA, "kiedy wysyłka?").await;
+    let x = s.sprawa(TypSprawy::Pytanie).await;
+    s.s.z_karty(ZKarty::Tak { sprawa: x.id });
+    let okno = tokio::time::timeout(Duration::from_secs(2), s.system.recv()).await;
+    assert_eq!(okno, Ok(Some(DoSystemu::PokazOkno { sprawa: Some(x.id), odpisz: false })), "karta odmówiła, choć rozmowa jest otwarta");
+    assert!(!s.uzyj_teraz("a", listy()).await.contains("kiedy wysyłka?"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn odpowiedz_bez_wskazanej_rozmowy_otwiera_okno() {
+    let mut s = Swiat::nowy().await;
+    s.zrob(Polecenie::Czyta { osoba: O, tak: false }).await;
+    s.otworz("a").await;
+    let (nr, _w) = s.zapytaj("a", "Ola", "jaka cena?").await;
+    s.rozmowa("a", "sklep", ZdarzenieRozmowy::Koniec, false).await;
+    s.otworz("b").await;
+    s.zrob(Polecenie::Dokad { dokad: Dokad::Ja }).await;
+    s.odpowiada(OLA, nr, "dwieście").await;
+    let x = s.sprawa(TypSprawy::Odpowiedz).await;
+    s.s.z_karty(ZKarty::Tak { sprawa: x.id });
+    let okno = tokio::time::timeout(Duration::from_secs(2), s.system.recv()).await;
+    assert_eq!(okno, Ok(Some(DoSystemu::PokazOkno { sprawa: Some(x.id), odpisz: false })));
+    assert!(s.zrob(Polecenie::OddajRozmowie { sprawa: x.id, rozmowa: "b".into() }).await.blad.is_none());
+    assert!(s.uzyj_teraz("b", listy()).await.contains("dwieście"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn zamknieta_rozmowa_nie_zaslania_otwartej() {
+    let mut s = Swiat::nowy().await;
+    s.otworz("a").await;
+    s.zrob(Polecenie::Dokad { dokad: Dokad::Rozmowa { id: "a".into() } }).await;
+    s.rozmowa("a", "sklep", ZdarzenieRozmowy::Koniec, false).await;
+    s.otworz("b").await;
+    s.pyta(OLA, "Czy sklep jest otwarty?").await;
+    let x = s.sprawa(TypSprawy::Pytanie).await;
+    assert_eq!(x.rozmowa.as_deref(), Some("b"), "brak otwartej rozmowy zastępczej");
+    assert!(s.zrob(Polecenie::Tak { sprawa: x.id }).await.blad.is_none());
+    assert!(s.uzyj_teraz("b", listy()).await.contains("Czy sklep jest otwarty?"));
+    s.zrob(Polecenie::Dokad { dokad: Dokad::Ja }).await;
+    s.pyta(OLA, "A jutro?").await;
+    let x = s.sprawa(TypSprawy::Pytanie).await;
+    assert!(s.zrob(Polecenie::OddajRozmowie { sprawa: x.id, rozmowa: "a".into() }).await.blad.is_some());
+    assert!(s.zrob(Polecenie::OddajRozmowie { sprawa: x.id, rozmowa: "b".into() }).await.blad.is_none());
+    assert!(s.uzyj_teraz("b", listy()).await.contains("A jutro?"));
+}
 
 #[tokio::test(flavor = "multi_thread")]
 async fn pytanie_przez_karte_do_rozmowy_i_z_powrotem() {
@@ -1082,6 +1186,34 @@ async fn po_cudzym_liscie_plik_czeka() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn zly_zegar_nie_wylacza_hamulca() {
+    let mut s = Swiat::nowy().await;
+    s.przewin(30 * DOBA_MS);
+    s.pyta(OLA, "z przyszłości").await;
+    let x = s.sprawa(TypSprawy::Pytanie).await;
+    s.zrob(Polecenie::Nie { sprawa: x.id }).await;
+    s.przewin(-30 * DOBA_MS);
+    s.sam(O, r"C:\projekty\sklep").await;
+    let stoi = |s: &Swiat| s.czeka().iter().any(|x| x.typ == TypSprawy::Dosc);
+    for i in 1..=8 {
+        s.pyta(OLA, &format!("pytanie {i}")).await;
+        s.zadanie(i).await;
+        s.klod.wynik.send(Ok(format!("odpowiedź {i}"))).unwrap();
+        for _ in 0..400 {
+            if stoi(&s) || s.odpowiedzi() >= i {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        if stoi(&s) {
+            assert!(i >= 6, "hamulec zadziałał za wcześnie: {i}");
+            return;
+        }
+    }
+    panic!("po poprawieniu zegara hamulec dwunastu listów nie działa");
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn dwunasty_list_zatrzymuje() {
     let mut s = Swiat::nowy().await;
     s.sam(O, r"C:\projekty\sklep").await;
@@ -1126,6 +1258,19 @@ async fn dzwonek_to_nie_czlowiek() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn nie_potwierdzaj_pauzy_po_bledzie_zapisu() {
+    let s = Swiat::nowy().await;
+    let baza = Baza::otworz(&s.plik).unwrap();
+    baza.widok().execute_batch(
+        "CREATE TRIGGER brak_zapisu BEFORE INSERT ON ustawienia WHEN NEW.klucz = 'pauza'
+         BEGIN SELECT RAISE(ABORT, 'nie można zapisać'); END;",
+    ).unwrap();
+    let wynik = s.zrob(Polecenie::WstrzymajWszystko { tak: true }).await;
+    assert!(!s.stan.borrow().pauza);
+    assert!(wynik.blad.is_some() && wynik.info.is_none(), "fałszywe potwierdzenie pauzy");
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn wznow_wszystkich_nie_budzi_wstrzymanych() {
     let s = Swiat::nowy().await;
     s.zrob(Polecenie::Wstrzymaj { osoba: O, tak: true }).await;
@@ -1139,6 +1284,54 @@ async fn wznow_wszystkich_nie_budzi_wstrzymanych() {
 }
 
 // ---------------------------------------------------------------- pliki
+
+#[tokio::test(flavor = "multi_thread")]
+async fn spozniona_decyzja_nie_cofa_zgody() {
+    let mut s = Swiat::nowy().await;
+    s.lacze(OLA, StanLacza::Polaczono { wprost: false, ms: 60, zegar_ms: 0 }, Lacznosc::Polaczono).await;
+    s.s.wybrano_pliki(O, vec![r"C:\film.mp4".into()]).await;
+    let Tresc::Paczka(p) = s.wyslano("zapowiedź", |t| matches!(t, Tresc::Paczka(_))).await.tresc else { panic!() };
+    // Każdy list idzie osobnym strumieniem, więc nowszy może wyprzedzić starszy
+    for (kolejny, d) in [(2, DecyzjaPaczki::Przyjeta), (1, DecyzjaPaczki::CzekaNaZgode)] {
+        s.list(OLA, Nr::losowy(), kolejny, Tresc::DecyzjaPaczki { paczka: p.nr, decyzja: d }).await.unwrap();
+    }
+    s.polacz(OLA).await;
+    s.az("plik wyszedł", |st| st.ludzie[0].kolejka.is_empty()).await;
+    assert_eq!(*s.pliki.wyslane.lock().unwrap(), [p.nr]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn klopot_z_dyskiem_to_nie_brak_miejsca() {
+    let s = Swiat::nowy().await;
+    let p = paczka(2000);
+    s.list(OLA, p.nr, 1, Tresc::Paczka(p.clone())).await.unwrap();
+    s.wyslano("zgoda", decyzja(p.nr, DecyzjaPaczki::Przyjeta)).await;
+    s.z_plikow.send(ZdarzeniePlikow::Przerwana { nr: p.nr, blad: BladPlikow::Dysk("brak dostępu do folderu na pliki".into()) }).unwrap();
+    s.wyslano("decyzja wraca do człowieka", decyzja(p.nr, DecyzjaPaczki::CzekaNaZgode)).await;
+    assert_eq!(s.ile_wyslano(decyzja(p.nr, DecyzjaPaczki::BrakMiejsca)), 0);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn odmowa_zwalnia_kolejke_plikow() {
+    let mut s = Swiat::nowy().await;
+    let nr = Nr::losowy();
+    let pliki = [paczka(1), paczka(2), paczka(3)];
+    let zalaczniki = pliki.iter().map(|p| Zalacznik { paczka: p.nr, nazwa: p.nazwa.clone(), bajty: p.bajty }).collect();
+    s.list(OLA, nr, 1, Tresc::Pytanie { tekst: "Co jest w plikach?".into(), zalaczniki, czlowiek: true }).await.unwrap();
+    for (i, p) in (2..).zip(pliki) {
+        let id = p.nr;
+        s.list(OLA, id, i, Tresc::Paczka(Paczka { do_pytania: Some(nr), ..p })).await.unwrap();
+        s.wyslano("zgoda na załącznik", decyzja(id, DecyzjaPaczki::Przyjeta)).await;
+    }
+    let czwarta = paczka(4);
+    let id = czwarta.nr;
+    s.list(OLA, id, 5, Tresc::Paczka(czwarta)).await.unwrap();
+    s.chwila().await;
+    assert_eq!(s.ile_wyslano(decyzja(id, DecyzjaPaczki::Przyjeta)), 0);
+    let x = s.sprawa(TypSprawy::Pytanie).await;
+    s.zrob(Polecenie::Nie { sprawa: x.id }).await;
+    s.wyslano("czwarta paczka po odmowie", decyzja(id, DecyzjaPaczki::Przyjeta)).await;
+}
 
 #[tokio::test(flavor = "multi_thread")]
 async fn zalacznik_wstrzymuje_pytanie() {
@@ -1157,6 +1350,7 @@ async fn zalacznik_wstrzymuje_pytanie() {
     s.z_plikow.send(ZdarzeniePlikow::Odebrana { nr: p.nr, gdzie: vec![r"C:\pobrane\Ola\raport.pdf".into()] }).unwrap();
     let st = s.az("pytanie gotowe", |s| s.czeka[0].gotowa).await;
     assert_eq!(st.czeka[0].id, x.id, "to wciąż ta sama karta");
+    assert!(s.zrob(Polecenie::SkasujHistorie).await.blad.is_none());
     s.zrob(Polecenie::Tak { sprawa: x.id }).await;
     s.zadzwonil("a", 1).await;
     assert!(s.uzyj_teraz("a", listy()).await.contains(r"C:\pobrane\Ola\raport.pdf"));
@@ -1256,6 +1450,43 @@ async fn limit_dobowy_plikow() {
     s.przewin(2 * DOBA_MS);
     s.list(OLA, d.nr, 4, Tresc::Paczka(d.clone())).await.unwrap();
     s.wyslano("wyłączone wpuszczanie pyta zawsze", decyzja(d.nr, DecyzjaPaczki::CzekaNaZgode)).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn dwanascie_paczek_zostawia_miejsce_na_dane() {
+    let mut s = Swiat::nowy().await;
+    s.lacze(OLA, StanLacza::Polaczono { wprost: false, ms: 60, zegar_ms: 0 }, Lacznosc::Polaczono).await;
+    let brama = Arc::new(tokio::sync::Semaphore::new(0));
+    *s.pliki.brama.lock().unwrap() = Some(brama.clone());
+    let mut numery = HashSet::new();
+    for i in 1..=12 {
+        s.s.wybrano_pliki(O, vec![format!(r"C:\film{i}.mp4").into()]).await;
+        let l = s.wyslano("kolejna zapowiedź", |t| matches!(t, Tresc::Paczka(p) if !numery.contains(&p.nr))).await;
+        let Tresc::Paczka(p) = l.tresc else { panic!() };
+        numery.insert(p.nr);
+        s.list(OLA, Nr::losowy(), i, Tresc::DecyzjaPaczki { paczka: p.nr, decyzja: DecyzjaPaczki::Przyjeta }).await.unwrap();
+    }
+    s.polacz(OLA).await;
+    s.chwila().await;
+    let zaczete = s.pliki.wyslane.lock().unwrap().len();
+    brama.add_permits(12);
+    assert!((1..=3).contains(&zaczete), "za dużo zajętych strumieni sterujących: {zaczete}");
+    s.az("wszystkie pliki wyszły", |st| st.ludzie[0].kolejka.is_empty()).await;
+    assert_eq!(s.pliki.wyslane.lock().unwrap().iter().copied().collect::<HashSet<_>>(), numery);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn wznowienie_powtarza_zgode_na_paczke() {
+    let s = Swiat::nowy().await;
+    s.pliki.wstrzymaj_przyjecie.store(true, Ordering::SeqCst);
+    let p = paczka(2000);
+    s.list(OLA, p.nr, 1, Tresc::Paczka(p.clone())).await.unwrap();
+    s.chwila().await;
+    assert_eq!(s.pliki.przyjete.lock().unwrap().len(), 1);
+    assert_eq!(s.ile_wyslano(decyzja(p.nr, DecyzjaPaczki::Przyjeta)), 0);
+    let mut s = s.restart().await;
+    s.polacz(OLA).await;
+    s.wyslano("zgoda po ponownym uruchomieniu", decyzja(p.nr, DecyzjaPaczki::Przyjeta)).await;
 }
 
 #[tokio::test(flavor = "multi_thread")]

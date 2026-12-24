@@ -145,12 +145,17 @@
     czeka: () => h`${wroc('Znajomi')}<h2 class="duzy">Czeka na Ciebie</h2>
       <section class="lista sprawy">${S.czeka.map((s) => h`<button type="button" class="wiersz" data-a="sprawa" data-id="${s.id}">${znakSprawy(s, 38)}<span><b class="dwa"><i>${czyj(s)}</i>, ${RODZAJE[s.typ].nazwa[0]}</b><small>${s.tekst}</small></span><em>${kiedy(s.kiedy)}</em></button>`)}</section>`,
 
-    sprawa: () => { const s = ta(), R = RODZAJE[s.typ], r = rozmowa(s.rozmowa) || S.rozmowy[0]; return h`${S.czeka.length > 1 ? wroc('Czeka na Ciebie', 'czeka') : wroc('Znajomi')}
+    sprawa: () => {
+      const s = ta(), R = RODZAJE[s.typ], r = rozmowa(s.rozmowa) || S.rozmowy[0];
+      const znajomy = S.ludzie.find((x) => x.id === s.osoba);
+      const wybor = (jest) => R.odpisz || (s.typ === 'odpowiedz' && !s.rozmowa) ? jest : false;
+      const osobny = (s.typ === 'pytanie' || s.typ === 'sprawdz') && znajomy?.tryb === 'sam' && znajomy.folder;
+      return h`${S.czeka.length > 1 ? wroc('Czeka na Ciebie', 'czeka') : wroc('Znajomi')}
       <section class="kto maly">${znakSprawy(s, 46)}<div>${kto(czyj(s))}<p>${R.co}</p></div><time>${kiedy(s.kiedy)}</time></section>
       <div class="arkusz"><p>${s.tekst.split('\n').map((l, i) => h`${i > 0 && h`<br>`}${l}`)}</p>${s.zalaczniki.length > 0 && h`<ul class="zalaczniki">${s.zalaczniki.map((z) => h`<li><b>${z.nazwa}</b><span>${rozmiar(z.bajty)}${z.jest ? '' : ', w drodze'}</span></li>`)}</ul>`}${s.pod && h`<small>${s.pod}</small>`}</div>
       ${odpisuje !== null ? h`<form class="odpis"><label for="oOdp">Twoja odpowiedź</label><textarea id="oOdp" rows="4" required>${odpisuje}</textarea><div class="rzad"><button type="submit" class="b1">Wyślij odpowiedź</button><button type="button" class="b2" data-a="nieodpisuj">Wróć</button></div></form>` : h`
-      <div class="decyzja">${R.odpisz && (r ? h`<p class="strona"><label for="oDo">Odpowie rozmowa</label><select id="oDo">${S.rozmowy.map((x) => opcja(x.id, x.nazwa, x === r))}</select></p><small>Ta rozmowa widzi cały folder ${r.folder}.</small>` : h`<small>Żadna rozmowa z Claude'em nie jest otwarta. Otwórz ją albo odpisz po swojemu, pytanie poczeka.</small>`)}
-        <button type="button" class="b1" data-a="tak" ${(R.odpisz && !r) || !s.gotowa ? 'disabled' : ''}>${R.tak}</button><div class="rzad">${R.odpisz && h`<button type="button" class="b2" data-a="odpisz">Odpisz</button>`}<button type="button" class="b2" data-a="nie">${R.nie}</button></div></div>`}`; },
+      <div class="decyzja">${osobny ? h`<small>Odpowie Claude, który widzi tylko folder ${osobny}.</small>` : wybor(r ? h`<p class="strona"><label for="oDo">${R.odpisz ? 'Odpowie' : 'Dostanie ją'} rozmowa</label><select id="oDo">${S.rozmowy.map((x) => opcja(x.id, x.nazwa, x === r))}</select></p><small>Ta rozmowa widzi cały folder ${r.folder}.</small>` : h`<small>Żadna rozmowa z Claude'em nie jest otwarta. ${R.odpisz ? 'Otwórz ją albo odpisz po swojemu, pytanie poczeka.' : 'Otwórz ją, odpowiedź poczeka.'}</small>`)}
+        <button type="button" class="b1" data-a="tak" ${(wybor(!r) && !osobny) || !s.gotowa ? 'disabled' : ''}>${R.tak}</button><div class="rzad">${R.odpisz && h`<button type="button" class="b2" data-a="odpisz">Odpisz</button>`}<button type="button" class="b2" data-a="nie">${R.nie}</button></div></div>`}`; },
 
     puka: () => { const l = S.laczenie; return h`<div class="srodek"><div class="${l.etap === 'puka' ? 'pukanie' : ''}">${wyc(l.kod, 116, l.etap === 'puka' ? '' : 'szary')}</div><h2>${l.kod}</h2><p>${l.etap === 'puka' ? 'Czekam, aż druga osoba otworzy.' : 'Szukam tego komputera.'}</p><button type="button" class="b2" data-a="przerwij">Przerwij</button></div>`; },
 
@@ -234,11 +239,21 @@
 
   // Pasek okna stoi, wymienia się tylko środek: dalej wjeżdża z prawej, wstecz z lewej
   const KOLEJ = { wtyczka: -1, glowny: 0, puka: 1, osoba: 1, czeka: 1, ustawienia: 1, sprawa: 2, parowanie: 2, usun: 2, stop: 3, imie: 3, tryb: 4 };
+  const szkice = new Map(); // zaczęte odpowiedzi, każda przy swojej sprawie
+  function odloz() { if (odpisuje) szkice.set(sprawa, odpisuje); odpisuje = null; }
+  function pokazSprawe(id, odpisz = false) {
+    if (!S.czeka.some((s) => s.id === id)) return;
+    if (sprawa !== id) { odloz(); sprawa = id; }
+    odpisuje ??= szkice.get(id) ?? null;
+    idz('sprawa');
+    if (odpisz && odpisuje === null) AKC.odpisz();
+  }
+
   function idz(n) {
     const stara = tresc(), kier = Math.sign((KOLEJ[n] ?? 0) - (KOLEJ[w] ?? 0));
     zwinMenu(false); w = n; naPewno = false;
     if (n !== 'osoba' && n !== 'usun') rozwin = false;
-    if (n !== 'sprawa') odpisuje = null;
+    if (n !== 'sprawa') odloz();
     const nowa = zrob(n); dorysuj(nowa);
     if (!stara) { el.append(nowa); return; }
     stara.before(nowa);
@@ -303,7 +318,9 @@
     const wiersz = w === 'glowny' && e.target.closest('.tresc:not(.schodzi) [data-a=osoba]');
     return wiersz ? S.ludzie.find((o) => o.id === +wiersz.dataset.id) : null;
   }
+  let cisza; // dopóki pliki są nad oknem, przeglądarka odzywa się kilka razy na sekundę, a przy wyjściu myszy nie zawsze
   function niosa(e) {
+    clearTimeout(cisza); if (e) cisza = setTimeout(niosa, 1000);
     const o = e && nadKim(e), nowy = o && o.lacznosc !== 'wstrzymano' ? o.id : null;
     if (!e) bezInfo(); else info(nowy != null ? 'Upuść, a poleci do tej osoby' : o ? 'Najpierw wznów połączenie' : 'Upuść na osobę z listy znajomych', true);
     if (nowy !== cel) { cel = nowy; rysuj(); }
@@ -337,11 +354,14 @@
     wtyczka: () => { if (S.wtyczka === 'jest') { zwinMenu(true); rob('odlacz_wtyczke'); } else if (!S.laczenie) idz('wtyczka'); }, dodaj: () => rob('dodaj_wtyczke'), szukaj: () => rob('szukaj_claude'),
     ukryj: () => zlec('ukryj_okno'), uwaga: () => { uwaga = ''; rysuj(); }, klopot: (b) => rob('klopot', { id: b.dataset.id }),
     kopiuj: async () => { const x = await zlec('kopiuj_kod'); if (x.blad) { wynik(x); return; } skopiowany = true; rysuj(); clearTimeout(czasKopii); czasKopii = setTimeout(() => { skopiowany = false; rysuj(); }, 1800); },
-    start: () => idz('glowny'), osoba: (b) => { osoba = +b.dataset.id; idz('osoba'); }, czeka: () => idz('czeka'), sprawa: (b) => { sprawa = +b.dataset.id; idz('sprawa'); },
+    start: () => idz('glowny'), osoba: (b) => { osoba = +b.dataset.id; idz('osoba'); }, czeka: () => idz('czeka'), sprawa: (b) => pokazSprawe(+b.dataset.id),
     podp: (b) => { wpis = b.dataset.t; const i = el.querySelector('#oKod'); i.value = wpis; i.focus(); podpowiedz(); },
     przerwij: () => rob('przerwij_laczenie'), zapukaj: () => rob('zapukaj_jeszcze_raz'), tosamo: () => rob('zgadza'), inne: () => rob('rozni_sie'),
     popraw: async () => { wpis = S.laczenie.kod; await rob('przerwij_laczenie'); podpowiedz(); const i = el.querySelector('#oKod'); if (i) { i.focus(); i.select(); } },
-    tak: () => rob('tak', { sprawa }), nie: () => rob('nie', { sprawa }), odpisz: () => { odpisuje = ''; rysuj(); skup('#oOdp'); }, nieodpisuj: () => { odpisuje = null; rysuj(); skup('[data-a=odpisz]'); },
+    tak: () => {
+      const wybor = tresc().querySelector('#oDo');
+      return wybor ? rob('oddaj_rozmowie', { sprawa, rozmowa: wybor.value }) : rob('tak', { sprawa });
+    }, nie: () => rob('nie', { sprawa }), odpisz: () => { odpisuje = ''; rysuj(); skup('#oOdp'); }, nieodpisuj: () => { szkice.delete(sprawa); odpisuje = null; rysuj(); skup('[data-a=odpisz]'); },
     plik: () => rob('wyslij_plik', { osoba, folder: false }), caly: () => rob('wyslij_plik', { osoba, folder: true }), odebrane: () => rob('odebrane', { osoba }), wycofaj: (b) => rob('wycofaj', { nr: JSON.parse(b.dataset.nr) }),
     folder: () => rob('wybierz_folder', { osoba: S.laczenie ? null : osoba }), wstrzymaj: () => rob('wstrzymaj', { osoba, tak: !ten().stop }),
     czyta: (b) => rob('czyta', { osoba, tak: b.checked }), wpuszcza: (b) => rob('wpuszcza', { osoba, tak: b.checked }), autostart: (b) => rob('autostart', { tak: b.checked }), nowi: (b) => rob('nowi', { tak: b.checked }),
@@ -350,7 +370,7 @@
   };
   const WYSLIJ = {
     glowny: polacz, imie: () => rob('nazwij', { imie: (imie ?? S.laczenie.imie).trim(), zastap }), tryb: () => rob('wybierz_tryb', { tryb: tryb ?? S.laczenie.tryb }),
-    sprawa: async () => { const x = await rob('odpisz', { sprawa, tekst: odpisuje }); if (!x.blad) odpisuje = null; },
+    sprawa: async () => { const nr = sprawa, x = await rob('odpisz', { sprawa: nr, tekst: odpisuje }); if (x.blad) return; szkice.delete(nr); if (sprawa === nr) odpisuje = null; },
   };
   const WYBOR = {
     oRoz: (v) => rob('dokad', { dokad: v.startsWith('r') ? { gdzie: 'rozmowa', id: v.slice(1) } : { gdzie: v } }), oDo: (v) => rob('rozmowa_sprawy', { sprawa, rozmowa: v }),
@@ -375,7 +395,7 @@
   (async () => {
     await listen('stan', (e) => przyszedl(e.payload));
     await listen('wynik', (e) => wynik(e.payload));
-    await listen('pokaz', (e) => { const p = e.payload; if (p.sprawa == null || S.laczenie) return; sprawa = p.sprawa; if (!ta()) return; idz('sprawa'); if (p.odpisz) AKC.odpisz(); });
+    await listen('pokaz', (e) => { const p = e.payload; if (S && !S.laczenie) pokazSprawe(p.sprawa, p.odpisz); });
     przyszedl(await invoke('stan'));
   })();
 })();

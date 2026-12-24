@@ -487,6 +487,25 @@ async fn o_przeszkodzie_wie_tez_druga_osoba() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn wstrzymanie_zapomina_o_przeszkodzie() {
+    let p = Przekaznik::nowy(MS(1)).await;
+    let (ta, tb) = dwoje();
+    let urle = [p.url.clone()];
+    let mut a = strona(&ta, petla(), &urle, Czasy::default()).await;
+    let b = strona(&tb, petla(), &urle, Czasy::default()).await;
+    a.siec.osoby(vec![znajomy(&tb, Some(&p.url))]).await;
+    b.siec.osoby(vec![znajomy(&ta, Some(&p.url))]).await;
+    let slyszy = |x| move |z: &ZdarzenieSieci| matches!(z, ZdarzenieSieci::Przeszkoda { kto: Some(k), co } if *k == b.ja && *co == x);
+    b.wezel.ustaw_przeszkode(Some(Przeszkoda::Vpn));
+    a.zdarzenie(S(15), slyszy(Some(Przeszkoda::Vpn))).await.expect("VPN po drugiej stronie");
+    let mut wstrzymany = znajomy(&tb, Some(&p.url));
+    wstrzymany.wstrzymany = true;
+    a.siec.osoby(vec![wstrzymany]).await;
+    a.zdarzenie(S(5), slyszy(None)).await.expect("po wstrzymaniu nic już nie wiemy o tamtym VPN");
+    tokio::join!(a.siec.zamknij(), b.siec.zamknij());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn opis_nie_ma_adresow_ip() {
     let p = Przekaznik::nowy(MS(1)).await;
     let (ta, tb) = dwoje();

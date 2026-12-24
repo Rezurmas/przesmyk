@@ -474,6 +474,9 @@ impl Osoba {
             stan.zgloszony = StanLacza::Poza;
             self.wezel.zglos(ZdarzenieSieci::Lacznosc { kto: self.klucz, stan: StanLacza::Poza });
         }
+        if stan.przeszkoda.take().is_some() {
+            self.wezel.zglos(ZdarzenieSieci::Przeszkoda { kto: Some(self.klucz), co: None });
+        }
         self.zadania.close();
     }
 

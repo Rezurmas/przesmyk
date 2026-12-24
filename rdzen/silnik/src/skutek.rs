@@ -45,7 +45,7 @@ pub enum Skutek {
     /// Nowa sprawa, która nie przyleciała z listem.
     Sprawa(i64),
     /// Co druga strona powiedziała o naszej paczce.
-    Decyzja(Nr, DecyzjaPaczki),
+    Decyzja(Nr, u64, DecyzjaPaczki),
     System(DoSystemu),
     Klopot(Klopot),
     Budzik(Duration, Budzik),

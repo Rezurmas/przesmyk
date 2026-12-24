@@ -36,11 +36,12 @@ impl Widok<'_> {
         Ok(())
     }
 
-    /// Ile razy i ile łącznie od podanej chwili, od jednej osoby albo od wszystkich.
-    pub fn zuzyte(&self, klucz: Option<&Klucz>, co: &str, od: i64) -> Result<(u64, u64)> {
+    /// Ile razy i ile łącznie w podanym czasie, od jednej osoby albo od wszystkich.
+    /// Wpisy późniejsze niż teraz zostały po źle ustawionym zegarze i się nie liczą.
+    pub fn zuzyte(&self, klucz: Option<&Klucz>, co: &str, od: i64, teraz: i64) -> Result<(u64, u64)> {
         let (razy, ile): (i64, f64) = self
-            .prepare_cached("SELECT count(*), total(ile) FROM zuzycie WHERE co = ?1 AND kiedy > ?2 AND (?3 IS NULL OR klucz = ?3)")?
-            .query_row(params![co, od, klucz.map(|k| k.0)], |r| Ok((r.get(0)?, r.get(1)?)))?;
+            .prepare_cached("SELECT count(*), total(ile) FROM zuzycie WHERE co = ?1 AND kiedy > ?2 AND kiedy <= ?4 AND (?3 IS NULL OR klucz = ?3)")?
+            .query_row(params![co, od, klucz.map(|k| k.0), teraz], |r| Ok((r.get(0)?, r.get(1)?)))?;
         Ok((razy.max(0) as u64, ile.max(0.0) as u64))
     }
 

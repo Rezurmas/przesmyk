@@ -6,6 +6,23 @@ use wspolne::styki::BladSieci;
 
 const DROGA: Result<(), BladPlikow> = Err(BladPlikow::Droga(BladSieci::BrakDrogiWprost));
 
+#[cfg(windows)]
+#[tokio::test(flavor = "multi_thread")]
+async fn chwilowo_zajete_zrodlo_nie_przerywa_wysylki() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let f = Folder::nowy("zajete-zrodlo");
+    let plik = f.plik("raport.pdf", losowe(3000));
+    let p = Para::nowa(&f, 1024, vec![plik.clone()]).await;
+    let blokada = fs::File::options().read(true).share_mode(0).open(plik).unwrap();
+    let zwolnij = tokio::spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+        drop(blokada);
+    });
+    let wynik = p.wyslij(&p.lacze()).await;
+    zwolnij.await.unwrap();
+    assert!(wynik.is_ok(), "zajęte źródło przerwało wysyłkę: {wynik:?}");
+}
+
 /// Zerwanie po każdej możliwej liczbie bajtów, także w trakcie domykania, a co drugi raz także restart odbiorcy.
 #[tokio::test(flavor = "multi_thread")]
 async fn przerwanie_w_kazdym_miejscu_wznawia() {
@@ -180,6 +197,25 @@ async fn porzucenie_w_trakcie_kasuje_tylko_niedokonczone() {
     p.wyslij(&p.lacze()).await.unwrap();
     p.a.p.porzuc(nr).await;
     assert_eq!(fs::read_dir(f.0.join("stan-a")).unwrap().count(), 0);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn odlaczony_dysk_nie_zostawia_resztek_na_zawsze() {
+    let f = Folder::nowy("odlaczony");
+    let p = Para::nowa(&f, 4096, vec![f.plik("1.bin", losowe(500_000))]).await;
+    assert_eq!(p.wyslij(&Lacze::zrywane(p.b.dyn_(), p.a.ja, 200_000)).await, DROGA);
+    let schowany = p.cel.with_file_name("odłączony");
+    for _ in 0..100 {
+        if fs::rename(&p.cel, &schowany).is_ok() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    p.b.p.porzuc(p.nr).await;
+    fs::rename(&schowany, &p.cel).unwrap();
+    assert_eq!(resztki(&p.cel).len(), 1);
+    p.b.p.posprzataj(vec![]).await;
+    assert_eq!((resztki(&p.cel).len(), fs::read_dir(f.0.join("stan-b")).unwrap().count()), (0, 0));
 }
 
 #[tokio::test(flavor = "multi_thread")]

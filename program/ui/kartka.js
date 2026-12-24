@@ -42,5 +42,5 @@ const Kartka = (() => {
     const w = innerWidth, h = innerHeight, d = devicePixelRatio, n = [w, h, d].join(); if (n === miara) return; miara = n;
     Ruch.rozmiar({ w, h, S: 1, a: { x: 0, y: 0, w, h, cy: h / 2 }, b: { x: -5000, y: 0, w: 0, h: 0, cy: 0 } }, d);
   }
-  return { wypelnij, lezy, znak, plotno, zmierz };
+  return { sprawa, wypelnij, lezy, znak, plotno, zmierz };
 })();

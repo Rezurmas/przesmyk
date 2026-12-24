@@ -60,6 +60,7 @@ struct Stan {
     przyjmuje: bool,
     wychodzace: HashMap<Klucz, Wychodzace>,
     przychodzace: HashMap<Klucz, Przychodzace>,
+    uciszone: HashMap<Klucz, Uciszone>,
     moje: Okno<Kod>,
     od_osoby: Okno<Klucz>,
     lacznie: Okno<()>,
@@ -76,6 +77,13 @@ struct Wychodzace {
 struct Przychodzace {
     nr: Nr,
     kod: Kod,
+    oddaj: oneshot::Sender<oneshot::Sender<Tor>>,
+}
+
+/// Pukanie bez karty albo już odłożone. Pukający o tym nie wie i czeka, więc gdy właściciel sam zapuka do tej osoby,
+/// musi przejąć to połączenie: przy mniejszym kluczu tamta strona odrzuca nasze i trzyma się swojego.
+struct Uciszone {
+    nr: Nr,
     oddaj: oneshot::Sender<oneshot::Sender<Tor>>,
 }
 
@@ -114,6 +122,7 @@ impl Drzwi {
             przyjmuje: true,
             wychodzace: HashMap::new(),
             przychodzace: HashMap::new(),
+            uciszone: HashMap::new(),
             moje: Okno::nowe(k.granice.od_osoby),
             od_osoby: Okno::nowe(k.granice.od_osoby),
             lacznie: Okno::nowe(k.granice.lacznie),
@@ -201,18 +210,16 @@ impl Drzwi {
         let (przejecie, przejete) = oneshot::channel();
         let gotowy_tor = {
             let mut s = self.stan();
-            match s.przychodzace.remove(&klucz) {
-                Some(p) => {
-                    let (tx, rx) = oneshot::channel();
-                    p.oddaj.send(tx).ok().map(|()| rx)
+            let lezy = s.przychodzace.remove(&klucz).map(|p| p.oddaj).or_else(|| s.uciszone.remove(&klucz).map(|u| u.oddaj));
+            let (tx, rx) = oneshot::channel();
+            if lezy.is_some_and(|oddaj| oddaj.send(tx).is_ok()) {
+                Some(rx)
+            } else {
+                if !s.moje.wolno(&kod, std::time::Instant::now()) {
+                    return Err(PowodKonca::Limit);
                 }
-                None => {
-                    if !s.moje.wolno(&kod, std::time::Instant::now()) {
-                        return Err(PowodKonca::Limit);
-                    }
-                    s.wychodzace.insert(klucz, Wychodzace { nr, wyslane: false, przejecie });
-                    None
-                }
+                s.wychodzace.insert(klucz, Wychodzace { nr, wyslane: false, przejecie });
+                None
             }
         };
         if let Some(rx) = gotowy_tor {
@@ -288,7 +295,7 @@ impl Drzwi {
         let Ok(_miejsce) = self.obcy.try_acquire() else { return p.close(0u32.into(), b"") };
         let start = Instant::now();
         let Ok(Some(tor)) = timeout(KROK, self.przeczytaj_pukanie(&p)).await else { return p.close(0u32.into(), b"") };
-        let _tor = match self.karta(tor, start).await {
+        let tor = match self.karta(tor, start).await {
             Karta::Otwarta(tor, kod, mut ui) => {
                 let wynik = porownaj(tor, Rola::Pukany, kod, &self.k.tozsamosc, self.k.granice.porownanie, &mut ui).await;
                 return ui.koniec(wynik);
@@ -297,7 +304,19 @@ impl Drzwi {
             Karta::Cisza(tor) => tor,
         };
         // Cisza jest taka sama bez względu na powód. Uczciwy pukający sam odejdzie, a na innego nie czekamy bez końca.
+        let (klucz, nr) = (tor.ich.klucz, Nr::losowy());
+        let (oddaj, oddane) = oneshot::channel();
+        self.stan().uciszone.insert(klucz, Uciszone { nr, oddaj });
+        let _wpis = Sprzatanie(|| {
+            let mut s = self.stan();
+            if s.uciszone.get(&klucz).is_some_and(|u| u.nr == nr) {
+                s.uciszone.remove(&klucz);
+            }
+        });
         tokio::select! {
+            Ok(dokad) = oddane => {
+                let _ = dokad.send(tor);
+            }
             _ = p.closed() => {}
             _ = sleep_until(start + self.k.granice.pukanie * 2) => p.close(0u32.into(), b""),
         }

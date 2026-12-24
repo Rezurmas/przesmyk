@@ -193,10 +193,12 @@ impl Widok<'_> {
     }
 
     /// Po każdym liście, w obie strony. Zwraca, ile ich już jest z rzędu bez człowieka.
+    /// Nasz list zużywa wcześniejsze kliknięcie, także to z datą z przyszłości, gdy zegar się wtedy spieszył.
     pub fn policz_list(&self, id: i64, czlowiek: bool, moj: Option<i64>) -> Result<u32> {
         Ok(self
             .prepare_cached(
-                "UPDATE osoby SET seria = CASE WHEN ?2 THEN 1 ELSE seria + 1 END, ostatni_moj = coalesce(?3, ostatni_moj)
+                "UPDATE osoby SET seria = CASE WHEN ?2 THEN 1 ELSE seria + 1 END, ostatni_moj = coalesce(?3, ostatni_moj),
+                 klik = min(klik, coalesce(?3, klik))
                  WHERE id = ?1 RETURNING seria",
             )?
             .query_row(params![id, czlowiek, moj], |r| r.get(0))

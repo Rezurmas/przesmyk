@@ -1,6 +1,6 @@
 //! Paczki plików: kto może przysłać, ile, kiedy i co dalej, gdy coś pójdzie nie tak. Same dane przenosi skrzynia `pliki`.
 
-use std::path::{Path, PathBuf};
+use std::{path::{Path, PathBuf}, sync::Arc};
 
 use anyhow::Result;
 use baza::{Osoba, PaczkaWBazie, StanPaczki, StanPytania, WynikPytania};
@@ -90,7 +90,11 @@ impl Kontekst<'_> {
         Ok(())
     }
 
-    pub fn przyszla_decyzja(&mut self, o: &Osoba, nr: &Nr, d: DecyzjaPaczki) -> Result<()> {
+    pub fn przyszla_decyzja(&mut self, o: &Osoba, nr: &Nr, kolejny: u64, d: DecyzjaPaczki) -> Result<()> {
+        // Listy mogą się wyprzedzić, a liczy się ostatnie słowo
+        if self.pam.decyzje.get(nr).is_some_and(|(k, _)| *k > kolejny) {
+            return Ok(());
+        }
         let nasza = |p: &PaczkaWBazie| p.osoba == o.id && p.kierunek == Kierunek::Do;
         let Some(p) =
             self.w.paczka(nr)?.filter(|p| nasza(p) && matches!(p.stan, StanPaczki::Zapowiedziana | StanPaczki::Leci))
@@ -112,7 +116,7 @@ impl Kontekst<'_> {
                 }
             }
         }
-        self.zrob(Skutek::Decyzja(*nr, d));
+        self.zrob(Skutek::Decyzja(*nr, kolejny, d));
         Ok(())
     }
 
@@ -236,7 +240,7 @@ impl Kontekst<'_> {
         let paczki: Vec<_> = self.w.otwarte_paczki()?.into_iter().filter(|p| p.osoba == o.id && p.kierunek == Kierunek::Od).collect();
         let mut leci = paczki.iter().filter(|p| p.stan == StanPaczki::Leci).count();
         for p in paczki.into_iter().filter(|p| p.stan == StanPaczki::Kolejka) {
-            let (_, dzis) = self.w.zuzyte(Some(&o.klucz), "pliki", self.teraz - DOBA_MS)?;
+            let (_, dzis) = self.w.zuzyte(Some(&o.klucz), "pliki", self.teraz - DOBA_MS, self.teraz)?;
             let sama = o.wpuszcza && dzis.saturating_add(p.co.bajty) <= BEZ_PYTANIA;
             if !sama {
                 self.zapytaj_o_paczke(&p, None)?;
@@ -305,7 +309,8 @@ impl Kontekst<'_> {
             self.zdecyduj(p, DecyzjaPaczki::ZlySpis)?;
         } else {
             self.zapytaj_o_paczke(p, Some(&zdanie(e)))?;
-            self.zdecyduj(p, DecyzjaPaczki::BrakMiejsca)?;
+            // Innego kłopotu nadawca nie zrozumie, a decyzja i tak wróciła do człowieka
+            self.zdecyduj(p, if *e == BladPlikow::BrakMiejsca { DecyzjaPaczki::BrakMiejsca } else { DecyzjaPaczki::CzekaNaZgode })?;
         }
         let o = self.osoba(p.osoba)?;
         self.rusz_kolejke(&o)
@@ -365,9 +370,9 @@ impl Watek {
             match (p.kierunek, p.stan) {
                 (Kierunek::Od, StanPaczki::Leci) => {
                     let nr = p.co.nr;
-                    if let Err(e) = pliki.przyjmij(klucz, p.co, cel).await {
-                        self.transakcja(|k| k.przyjeta(nr, Err(e)));
-                    }
+                    // Zamknięcie mogło nastąpić między zapisem zgody a wysłaniem decyzji.
+                    let wynik = pliki.przyjmij(klucz, p.co, cel).await;
+                    self.transakcja(|k| k.przyjeta(nr, wynik));
                 }
                 (Kierunek::Do, StanPaczki::Spis) => self.wykonaj(Skutek::Spisz { nr: p.co.nr, zrodla: p.sciezki }),
                 _ => {}
@@ -379,8 +384,12 @@ impl Watek {
         if !self.pam.wprost(&komu) || self.pam.paczki.get(&nr).is_some_and(|p| p.zadanie.is_some()) {
             return; // ruszy, gdy pojawi się droga wprost
         }
+        // Każda paczka zajmuje strumień sterujący. Muszą zostać wolne strumienie na dane.
+        self.pam.miejsca_wysylek.retain(|_, m| Arc::strong_count(m) > 1);
+        let miejsca = self.pam.miejsca_wysylek.entry(komu).or_insert_with(|| Arc::new(tokio::sync::Semaphore::new(NARAZ))).clone();
         let (pliki, kanal, u) = (self.czesci.pliki.clone(), self.kanal(komu), self.uchwyt.clone());
         let z = self.zadanie(async move {
+            let Ok(_miejsce) = miejsca.acquire().await else { return };
             let wynik = pliki.wyslij(nr, kanal).await;
             u.zdarzenie(Zdarzenie::WyslanaPaczka { nr, wynik });
         });

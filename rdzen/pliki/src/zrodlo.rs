@@ -188,7 +188,9 @@ impl Zrodlo {
         let mut b = Vec::with_capacity(self.uklad.dlugosc(i));
         for c in self.uklad.czesci(i) {
             let nazwa = self.spis.wpisy[c.wpis].nazwa.clone();
-            let f = match OpenOptions::new().read(true).custom_flags(FILE_FLAG_OPEN_NO_RECALL).open(&self.sciezki[c.wpis]) {
+            let f = match crate::bledy::ponawiaj(std::time::Duration::from_secs(20), || {
+                OpenOptions::new().read(true).custom_flags(FILE_FLAG_OPEN_NO_RECALL).open(&self.sciezki[c.wpis])
+            }) {
                 Ok(f) => f,
                 Err(e) if e.kind() == io::ErrorKind::NotFound => return Err(Odczyt::Zmiana(nazwa)),
                 Err(_) => return Err(BladPlikow::Zrodlo(nazwa).into()),

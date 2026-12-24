@@ -30,8 +30,9 @@ pub struct Pamiec {
     pub przebieg: Option<Przebieg>,
     pub wysylanie: HashMap<i64, Wysylanie>,
     pub paczki: HashMap<Nr, WLocie>,
-    /// Co druga strona ostatnio powiedziała o naszej paczce.
-    pub decyzje: HashMap<Nr, DecyzjaPaczki>,
+    pub miejsca_wysylek: HashMap<Klucz, std::sync::Arc<tokio::sync::Semaphore>>,
+    /// Co druga strona ostatnio powiedziała o naszej paczce i w którym swoim liście z kolei.
+    pub decyzje: HashMap<Nr, (u64, DecyzjaPaczki)>,
     pub spotkanie: Option<Spotkany>,
     pub pukania: Vec<Pukanie>,
     pub klopoty: BTreeMap<String, Klopot>,
@@ -182,8 +183,8 @@ impl Pamiec {
     pub fn domyslna_rozmowa(&self, dokad: &Dokad) -> Option<String> {
         match dokad {
             Dokad::Ja => None,
-            Dokad::Rozmowa { id } => self.otwarta(id).then(|| id.clone()),
-            Dokad::Ostatnia => self.rozmowy.iter().max_by_key(|(s, z)| (z.czlowiek, z.start, *s)).map(|(s, _)| s.clone()),
+            Dokad::Rozmowa { id } if self.otwarta(id) => Some(id.clone()),
+            Dokad::Rozmowa { .. } | Dokad::Ostatnia => self.rozmowy.iter().max_by_key(|(s, z)| (z.czlowiek, z.start, *s)).map(|(s, _)| s.clone()),
         }
     }
 }
