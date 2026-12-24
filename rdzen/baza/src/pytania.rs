@@ -229,8 +229,11 @@ impl Widok<'_> {
 
     /// Kasuje treść wszystkiego, co zakończone i starsze niż podana chwila. Numery listów zostają w `numery`.
     pub fn skasuj_historie(&self, starsze_niz: i64) -> Result<usize> {
-        let n = self.execute("DELETE FROM pytania WHERE stan = 'koniec' AND zmiana <= ?1", [starsze_niz])?;
-        self.execute("DELETE FROM paczki WHERE stan IN ('gotowa', 'odrzucona', 'wycofana', 'wygasla') AND kiedy <= ?1", [starsze_niz])?;
+        let n = self.execute("DELETE FROM pytania WHERE stan = 'koniec' AND zmiana <= ?1
+             AND NOT EXISTS (SELECT 1 FROM sprawy s WHERE s.osoba = pytania.osoba AND s.nr = pytania.nr)", [starsze_niz])?;
+        self.execute("DELETE FROM paczki WHERE stan IN ('gotowa', 'odrzucona', 'wycofana', 'wygasla') AND kiedy <= ?1
+             AND NOT EXISTS (SELECT 1 FROM pytania p WHERE p.osoba = paczki.osoba AND p.nr = paczki.do_pytania AND p.stan <> 'koniec')
+             AND NOT EXISTS (SELECT 1 FROM sprawy s WHERE s.osoba = paczki.osoba AND s.nr IN (paczki.nr, paczki.do_pytania))", [starsze_niz])?;
         Ok(n)
     }
 }

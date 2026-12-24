@@ -1182,6 +1182,7 @@ async fn zalacznik_wstrzymuje_pytanie() {
     s.z_plikow.send(ZdarzeniePlikow::Odebrana { nr: p.nr, gdzie: vec![r"C:\pobrane\Ola\raport.pdf".into()] }).unwrap();
     let st = s.az("pytanie gotowe", |s| s.czeka[0].gotowa).await;
     assert_eq!(st.czeka[0].id, x.id, "to wciąż ta sama karta");
+    assert!(s.zrob(Polecenie::SkasujHistorie).await.blad.is_none());
     s.zrob(Polecenie::Tak { sprawa: x.id }).await;
     s.zadzwonil("a", 1).await;
     assert!(s.uzyj_teraz("a", listy()).await.contains(r"C:\pobrane\Ola\raport.pdf"));
