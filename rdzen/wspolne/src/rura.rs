@@ -2,6 +2,7 @@
 //!
 //! Po stronie Claude Code siedzi `przesmyk-mcp.exe` (narzędzia i zaczepy). Protokół celowo nie ma żadnego
 //! polecenia, które zmienia zgody, tryb albo znajomych: to robi wyłącznie okno programu.
+//! Zamknięcia może zażądać instalator. To nie jest nowe prawo, bo każdy program tego konta i tak może nas zamknąć.
 //! Jedna prośba i jedna odpowiedź to po jednej linii JSON.
 
 use std::{
@@ -54,6 +55,8 @@ pub enum Prosba {
     Odebrane,
     /// Drugi uruchomiony egzemplarz prosi pierwszy, żeby pokazał okno.
     PokazOkno,
+    /// Instalator będzie podmieniał albo usuwał pliki programu.
+    Zakoncz,
     Kim,
 }
 
@@ -166,6 +169,7 @@ pub mod narzedzia {
 /// Proste, blokujące połączenie dla krótko żyjących programów.
 pub struct Klient {
     plik: BufReader<File>,
+    pid: u32,
 }
 
 impl Klient {
@@ -191,7 +195,12 @@ impl Klient {
         if !nasz {
             return Err(io::Error::new(io::ErrorKind::PermissionDenied, "potok należy do innego konta"));
         }
-        Ok(Self { plik: BufReader::new(f) })
+        Ok(Self { plik: BufReader::new(f), pid })
+    }
+
+    /// Znak programu po drugiej stronie, do sprawdzenia przez [`zyje`]. `None`: już go nie ma.
+    pub fn znak(&self) -> Option<String> {
+        znak_procesu(self.pid)
     }
 
     pub fn wyslij(&mut self, p: &Prosba) -> io::Result<()> {

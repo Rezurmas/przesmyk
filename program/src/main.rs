@@ -2,6 +2,7 @@
 #![windows_subsystem = "windows"]
 
 mod ikony;
+mod instalacja;
 mod okno;
 mod przejscie;
 mod system;
@@ -13,7 +14,7 @@ use std::{
     time::{Duration, SystemTime},
 };
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, ensure};
 use calosc::{Calosc, Ustawienia};
 use silnik::{Czasy, DoSystemu, Silnik, Wyjscia};
 use spotkanie::KatalogPkarr;
@@ -27,6 +28,10 @@ use wspolne::{
 };
 
 fn main() {
+    let argumenty: Vec<String> = std::env::args().skip(1).collect();
+    if let Some(kod) = instalacja::na_prosbe(&argumenty) {
+        std::process::exit(kod);
+    }
     if let Err(e) = uruchom() {
         tracing::error!(blad = format!("{e:#}"), "program się nie uruchomił");
         system::powiedz(&format!("Przesmyk się nie uruchomił.\n\n{e:#}"));
@@ -36,10 +41,16 @@ fn main() {
 
 fn uruchom() -> Result<()> {
     let profil = Profil::z_otoczenia()?;
-    if pokaz_pierwszy(&profil) {
+    let cicho = std::env::args().any(|a| a == system::CICHO);
+    if juz_dziala(&profil, cicho) {
         return Ok(());
     }
     dziennik(&profil.folder_dziennika())?;
+    // Windows 11 ma go od początku, ale programy, które „odchudzają” system, potrafią go usunąć
+    ensure!(
+        tauri::webview_version().is_ok(),
+        "W tym Windows brakuje składnika WebView2, który rysuje okna. Pobierz „WebView2 Runtime” ze strony Microsoft i uruchom Przesmyk jeszcze raz."
+    );
     let rt = tokio::runtime::Builder::new_multi_thread().enable_all().build()?;
     tauri::async_runtime::set(rt.handle().clone());
     let ustawienia = Ustawienia {
@@ -47,7 +58,7 @@ fn uruchom() -> Result<()> {
         wersja: env!("CARGO_PKG_VERSION").into(),
         przekazniki: siec::Przekazniki::publiczne(),
         katalog: Arc::new(KatalogPkarr::publiczne()?),
-        mcp: std::env::current_exe().context("nie wiem, gdzie jest program")?.with_file_name("przesmyk-mcp.exe"),
+        mcp: instalacja::mcp()?,
         claude: None,
         zmienne: vec![],
         czasy: Czasy::default(),
@@ -55,13 +66,13 @@ fn uruchom() -> Result<()> {
     let (calosc, wyjscia) = match rt.block_on(calosc::uruchom(ustawienia)) {
         Ok(x) => x,
         // Dwa kliknięcia w ikonę naraz: ten drugi zdążył wystartować między sprawdzeniem a startem
-        Err(_) if pokaz_pierwszy(&profil) => return Ok(()),
+        Err(_) if juz_dziala(&profil, cicho) => return Ok(()),
         Err(e) => return Err(e),
     };
     tracing::info!(wersja = env!("CARGO_PKG_VERSION"), "start");
+    instalacja::po_starcie(&profil.nazwa, wyjscia.stan.borrow().autostart);
 
     let program = okno::Program { silnik: calosc.silnik.clone(), stan: wyjscia.stan.clone() };
-    let cicho = std::env::args().any(|a| a == system::CICHO);
     let app = tauri::Builder::default()
         .manage(program)
         .manage(przejscie::Miejsce::default())
@@ -99,13 +110,15 @@ fn uruchom() -> Result<()> {
     Ok(())
 }
 
-/// Gdy program już działa na tym koncie, ma tylko pokazać okno.
-fn pokaz_pierwszy(profil: &Profil) -> bool {
-    Klient::polacz(&profil.rura, Duration::from_secs(1)).and_then(|mut k| k.zapytaj(&Prosba::PokazOkno)).is_ok()
+/// Gdy program już działa na tym koncie, ma tylko pokazać okno. Cichy start nie pokazuje niczego.
+fn juz_dziala(profil: &Profil, cicho: bool) -> bool {
+    let prosba = if cicho { Prosba::Kim } else { Prosba::PokazOkno };
+    Klient::polacz(&profil.rura, Duration::from_secs(1)).and_then(|mut k| k.zapytaj(&prosba)).is_ok()
 }
 
 /// Pisze tylko nasz kod. Biblioteki sieciowe wpisywałyby do dziennika adresy, więc milczą wszystkie, także te przyszłe.
 fn dziennik(folder: &Path) -> Result<()> {
+    std::fs::create_dir_all(folder).context("nie mogę pisać do folderu programu")?;
     let plik = RollingFileAppender::builder()
         .rotation(Rotation::DAILY)
         .filename_prefix("przesmyk")

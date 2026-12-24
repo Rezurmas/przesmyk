@@ -1,11 +1,11 @@
 //! Cała droga z prawdziwym Claude Code po obu stronach: narzędzie, potok, serce programu, zaszyfrowane połączenie, druga
 //! strona, ograniczony Claude i z powrotem. Udawany jest tylko sam model. Uruchamianie:
-//! `cargo build -p przesmyk-mcp` i `cargo test -p proby -- --ignored`
+//! `cargo build -p przesmyk -p przesmyk-mcp` i `cargo test -p proby -- --ignored`
 
 use std::{fs, path::PathBuf, time::Duration};
 
 use proby::{
-    Komputer, Swiat,
+    Komputer, Swiat, gotowy,
     api::{Api, Blok, narzedzia, ostatni_tekst, wynik_narzedzia},
 };
 use serde_json::{Value, json};
@@ -89,6 +89,30 @@ async fn wtyczka_wchodzi_i_wychodzi() {
     r.tura().await;
     assert!(!narzedzia(k.api.prosby().last().unwrap()).iter().any(|n| n.contains("przesmyk")));
     k.c.zamknij().await;
+}
+
+/// Prawdziwy program z tym samym poleceniem, którego używa odinstalowanie.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "potrzebuje prawdziwego Claude Code"]
+async fn odinstalowanie_odlacza_wtyczke() {
+    let s = Swiat::nowy().await;
+    let k = s.komputer("Ola", Api::nowe(cisza).await, Czasy::default()).await;
+    k.az("bez wtyczki", |s| s.wtyczka == Wtyczka::Pytaj).await;
+    k.dodaj_wtyczke().await;
+    let (folder, zmienne) = (k.folder.clone(), k.zmienne.clone());
+    for n in ["CLAUDE_CONFIG_DIR", "PRZESMYK_PROFIL", "PRZESMYK_DANE"] {
+        assert!(zmienne.iter().any(|(z, _)| z == n), "bez {n} program sprzątnąłby dane właściciela");
+    }
+    let slady = || {
+        let pliki = ["settings.json", "plugins/installed_plugins.json", "plugins/known_marketplaces.json"];
+        pliki.iter().filter(|p| fs::read_to_string(folder.join("claude").join(p)).is_ok_and(|t| t.contains("przesmyk@") || t.contains("\"przesmyk\""))).count()
+    };
+    assert_eq!(slady(), 3);
+    k.c.zamknij().await;
+    let kod = tokio::process::Command::new(gotowy("przesmyk.exe")).arg("--odinstaluj").envs(zmienne).status().await.unwrap().code();
+    assert_eq!(kod, Some(0));
+    assert_eq!(slady(), 0);
+    assert!(!folder.join("dane/wtyczka").exists() && folder.join("dane/tozsamosc.bin").exists());
 }
 
 #[tokio::test(flavor = "multi_thread")]

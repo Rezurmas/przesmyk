@@ -18,7 +18,7 @@ Każdy warunek przyjęcia ma tu jeden wiersz. **Tak** znaczy: jest polecenie, kt
 
 | Warunek | Sprawdzone | Czym i z jakim wynikiem |
 |---|---|---|
-| Pytanie i odpowiedź przez ograniczonego Claude'a wracają do właściwej rozmowy, także przy dwóch w jednym folderze | tak | `cargo test -p proby --test cala_droga -- --ignored`: 9 z 9. Dwa kompletne programy na jednym komputerze, prawdziwe Claude Code po obu stronach, ale z udawanym modelem. Także dwa pytania naraz, pytanie do wyłączonego komputera i własne zasady oraz wtyczki właściciela |
+| Pytanie i odpowiedź przez ograniczonego Claude'a wracają do właściwej rozmowy, także przy dwóch w jednym folderze | tak | `cargo build -p przesmyk -p przesmyk-mcp`, potem `cargo test -p proby --test cala_droga -- --ignored`: 10 z 10. Dwa kompletne programy na jednym komputerze, prawdziwe Claude Code po obu stronach, ale z udawanym modelem. Także dwa pytania naraz, pytanie do wyłączonego komputera i własne zasady oraz wtyczki właściciela |
 | Zmiana folderu albo usunięcie osoby niczego nie wypuszcza | nie | |
 | Próby wycieku z filtrem | nie | |
 | Prawdziwe Claude Code z wszystkimi wtyczkami, w zwykłym terminalu | częściowo | ta sama próba: dodanie i odłączenie wtyczki, obudzenie otwartej rozmowy późną odpowiedzią. Bez innych wtyczek i bez okna terminala |
@@ -49,7 +49,7 @@ Każdy warunek przyjęcia ma tu jeden wiersz. **Tak** znaczy: jest polecenie, kt
 
 | Warunek | Sprawdzone | Czym i z jakim wynikiem |
 |---|---|---|
-| Instalacja i odinstalowanie na tym komputerze | nie | |
+| Instalacja i odinstalowanie na tym komputerze | częściowo | `cargo test -p proby --test start odinstalowanie` i `cargo test -p proby --test cala_droga odinstalowanie -- --ignored`: prawdziwy program na próbnych danych zamyka się na prośbę, odłącza wtyczkę od prawdziwego Claude Code, a dane zostawia albo kasuje. Jeszcze bez samego instalatora |
 | Czysty Windows | nie | potrzebny inny komputer |
 | W gotowym programie nie ma danych z komputera, na którym powstał | nie | |
 | Aktualizacje | nie | potrzebny klucz wydań, który tworzy właściciel |

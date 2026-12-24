@@ -13,7 +13,10 @@ use tokio::{
     io::{AsyncRead, AsyncWrite, BufReader},
     sync::oneshot,
 };
-use wspolne::rura::{self, Odpowiedz, Prosba, narzedzia as n};
+use wspolne::{
+    okno::Polecenie,
+    rura::{self, Odpowiedz, Prosba, narzedzia as n},
+};
 
 use crate::{
     Silnik,
@@ -77,6 +80,10 @@ async fn rozmawiaj(silnik: Silnik, s: impl AsyncRead + AsyncWrite, wersja: &str,
             Prosba::Kim => rura::pisz_linie(&mut w, &Odpowiedz::Kim { wersja: wersja.to_owned() }).await?,
             Prosba::PokazOkno => {
                 silnik.zdarzenie(Zdarzenie::PokazOkno);
+                rura::pisz_linie(&mut w, &Odpowiedz::Dobrze { dopisz: None }).await?;
+            }
+            Prosba::Zakoncz => {
+                silnik.polecenie(Polecenie::Zakoncz).await;
                 rura::pisz_linie(&mut w, &Odpowiedz::Dobrze { dopisz: None }).await?;
             }
             Prosba::Rozmowa(x) => {
@@ -172,6 +179,8 @@ fn zbyt_szeroki(f: &Path) -> bool {
 
 #[cfg(test)]
 mod testy {
+    use wspolne::okno::Wynik;
+
     use super::*;
 
     #[tokio::test]
@@ -206,7 +215,9 @@ mod testy {
             let polacz = || rura::Klient::polacz(&nazwa, Duration::from_secs(5)).unwrap();
             let mut k = polacz();
             assert!(matches!(k.zapytaj(&Prosba::Kim).unwrap(), Odpowiedz::Kim { wersja } if wersja == "1.2.3"));
+            assert_eq!(k.znak(), rura::znak_procesu(std::process::id()));
             assert!(matches!(k.zapytaj(&Prosba::PokazOkno).unwrap(), Odpowiedz::Dobrze { .. }));
+            assert!(matches!(k.zapytaj(&Prosba::Zakoncz).unwrap(), Odpowiedz::Dobrze { .. }));
             let narzedzie = |nazwa: &str| Prosba::Narzedzie {
                 sesja: "s".into(),
                 proces: None,
@@ -223,10 +234,14 @@ mod testy {
         });
         let mut kroki = vec![];
         let mut trzymane = vec![];
-        while kroki.len() < 5 {
+        while kroki.len() < 6 {
             let z = tokio::time::timeout(Duration::from_secs(8), kolejka.recv()).await.expect("cisza na potoku").unwrap();
             kroki.push(match z {
                 Zdarzenie::PokazOkno => "okno",
+                Zdarzenie::Polecenie { p: Polecenie::Zakoncz, odp } => {
+                    odp.send(Wynik::default()).unwrap();
+                    "koniec"
+                }
                 Zdarzenie::Narzedzie { u, odp, .. } if matches!(u.co, Co::Stan) => {
                     odp.send(Odpowiedz::Wynik { tekst: "stan".into(), blad: false }).unwrap();
                     "narzędzie"
@@ -241,7 +256,7 @@ mod testy {
             });
         }
         klient.await.unwrap();
-        assert_eq!(kroki, ["okno", "narzędzie", "odebrane", "czeka", "porzucone"]);
+        assert_eq!(kroki, ["okno", "koniec", "narzędzie", "odebrane", "czeka", "porzucone"]);
     }
 
     #[tokio::test]

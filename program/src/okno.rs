@@ -61,7 +61,7 @@ pub fn utworz(app: &AppHandle, profil: &Profil) -> tauri::Result<WebviewWindow> 
         .visible(false)
         // Przy cichym starcie razem z Windows klawiatura zostaje tam, gdzie była. Bierze ją dopiero `pokaz`.
         .focused(false)
-        .data_directory(profil.dane.join("okna"))
+        .data_directory(profil.folder_okien())
         .build()
 }
 

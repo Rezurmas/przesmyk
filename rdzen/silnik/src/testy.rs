@@ -43,8 +43,10 @@ struct FSiec {
     /// Co odpowiada druga strona. Puste: jest poza zasięgiem.
     odbior: Mutex<Option<Odbior>>,
     osoby: Mutex<Vec<Znajomy>>,
-    spotkania: Mutex<Vec<(Cel, mpsc::Sender<ZdarzenieSpotkania>, mpsc::Receiver<DecyzjaSpotkania>)>>,
+    spotkania: Mutex<Vec<Udawane>>,
 }
+
+type Udawane = (Cel, mpsc::Sender<ZdarzenieSpotkania>, mpsc::Receiver<DecyzjaSpotkania>);
 
 #[async_trait]
 impl Siec for FSiec {

@@ -1,7 +1,11 @@
 //! Uruchamianie całego programu. Te próby nie potrzebują Claude Code.
 
-use std::time::{Duration, Instant};
+use std::{
+    fs,
+    time::{Duration, Instant},
+};
 
+use calosc::Zostalo;
 use proby::{Swiat, api::Api};
 use silnik::Czasy;
 use wspolne::{
@@ -45,4 +49,29 @@ async fn drugi_egzemplarz_nie_rusza() {
     // Po zamknięciu dane są wolne i kod zostaje ten sam
     let k = s.komputer("Ola", nikt().await, Czasy::default()).await;
     k.c.zamknij().await;
+}
+
+/// Ponowna instalacja to dalej ten sam kod i ci sami znajomi. Na życzenie znika wszystko poza plikami od znajomych.
+#[tokio::test(flavor = "multi_thread")]
+async fn odinstalowanie_zostawia_dane_albo_je_kasuje() {
+    let s = Swiat::nowy().await;
+    let k = s.komputer("Ola", nikt().await, Czasy::default()).await;
+    let (kod, p) = (k.stan().moj_kod.clone(), Profil::nowy("proba", Some(&k.folder)).unwrap());
+    k.c.zamknij().await;
+    let film = p.pobrane.join("Bartek/film.mp4");
+    for f in [&film, &p.lustro.join("1/kopia.txt"), &p.folder_okien().join("a/b"), &p.folder_wtyczki().join("a.json")] {
+        fs::create_dir_all(f.parent().unwrap()).unwrap();
+        fs::write(f, "x").unwrap();
+    }
+    let brak = std::path::PathBuf::from("nie-ma.exe");
+    let odinstaluj = |z_danymi| calosc::odinstaluj(&p, brak.clone(), Some(brak.clone()), vec![], z_danymi);
+
+    assert_eq!(odinstaluj(false).await, Zostalo::default());
+    assert!(!p.lustro.exists() && !p.folder_okien().exists() && !p.folder_wtyczki().exists());
+    let k = s.komputer("Ola", nikt().await, Czasy::default()).await;
+    assert_eq!(k.stan().moj_kod, kod);
+    k.c.zamknij().await;
+
+    assert_eq!(odinstaluj(true).await, Zostalo::default());
+    assert!(!p.dane.exists() && film.exists());
 }

@@ -139,12 +139,14 @@ async fn duzy_list_i_sam_zapas() {
     let x = para(Opis { mbit: 20.0, ..Opis::default() }, MS(5)).await;
     let duzy = Bytes::from(vec![b'x'; wspolne::protokol::MAX_RAMKA]);
     assert_eq!(x.a.siec.list(x.b.ja, duzy.clone()).await.map(|o| o.len()), Ok(duzy.len()));
-    // Gdy obie drogi wprost i przekaźnik głównego toru znikną, zostaje zapas.
+    // Gdy obie drogi wprost i przekaźnik głównego toru znikną, zostaje zapas. Po jednoczesnym dzwonieniu bywają przez
+    // chwilę dwa połączenia, a wtedy drugie od razu zajmuje miejsce głównego.
     let o = x.a.osoba(x.b.ja).expect("osoba");
-    let l = o.trasy().glowna.expect("główna droga");
-    l.p.close(crate::ramka::KOD_PRZERWANE, b"");
-    o.padlo(&l);
-    assert!(o.trasy().glowna.is_none());
+    assert!(o.trasy().glowna.is_some());
+    while let Some(l) = o.trasy().glowna {
+        l.p.close(crate::ramka::KOD_PRZERWANE, b"");
+        o.padlo(&l);
+    }
     assert!(x.a.list(x.b.ja, "samym zapasem").await);
     assert!(x.p.ile() > 0);
     x.koniec().await;

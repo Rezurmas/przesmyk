@@ -111,7 +111,7 @@ pub fn utworz(app: &AppHandle, profil: &Profil) -> tauri::Result<()> {
             .focusable(false)
             .resizable(false)
             .visible(false)
-            .data_directory(profil.dane.join("okna"))
+            .data_directory(profil.folder_okien())
             .build()?;
         o.set_size(PhysicalSize::new(e.px(w), e.px(h)))?;
         o.set_position(PhysicalPosition::new(ZA_EKRANEM, ZA_EKRANEM))?;

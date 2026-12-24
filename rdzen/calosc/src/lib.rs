@@ -1,5 +1,9 @@
 //! Składa części w jeden działający program, jeszcze bez okien. Tego samego używa aplikacja i próby całości.
 
+mod odinstaluj;
+
+pub use odinstaluj::{Zostalo, odinstaluj};
+
 use std::{path::PathBuf, sync::Arc};
 
 use anyhow::{Context, Result};
@@ -72,8 +76,7 @@ pub async fn uruchom(u: Ustawienia) -> Result<(Calosc, Wyjscia)> {
     let (silnik, rozruch) = Silnik::nowy(konfig, baza);
     // Potok przed siecią: gdy program już działa, druga kopia kończy się tutaj i nie rusza cudzych połączeń
     let potok = silnik::potok::uruchom(silnik.clone(), p.rura.clone(), u.wersja).context("Przesmyk już działa")?;
-    // Stan przesyłek jest w danych programu, a same dane w ukrytym folderze obok miejsca, do którego trafią
-    let (pliki, zdarzenia_plikow) = pliki::uruchom(p.dane.join("pliki"), Miejsce::prawdziwe()).context("przesyłanie plików")?;
+    let (pliki, zdarzenia_plikow) = pliki::uruchom(p.folder_przesylek(), Miejsce::prawdziwe()).context("przesyłanie plików")?;
     let k = siec::Konfig {
         tozsamosc,
         kod,
@@ -93,9 +96,13 @@ pub async fn uruchom(u: Ustawienia) -> Result<(Calosc, Wyjscia)> {
             tracing::warn!(blad = format!("{e:#}"), "nie zapisałem portu");
         }
     }
-    let klod = klod::uruchom(KonfigKlod { lustro: p.lustro.clone(), wtyczka: p.folder_wtyczki(), mcp: u.mcp, claude: u.claude, zmienne: u.zmienne });
+    let klod = klod::uruchom(konfig_klod(p, u.mcp, u.claude, u.zmienne));
     let wyjscia = rozruch.start(Czesci { siec: siec.clone(), pliki, klod }, z_sieci, zdarzenia_plikow)?;
     Ok((Calosc { silnik, siec, potok }, wyjscia))
+}
+
+fn konfig_klod(p: &Profil, mcp: PathBuf, claude: Option<PathBuf>, zmienne: Vec<(String, String)>) -> KonfigKlod {
+    KonfigKlod { lustro: p.lustro.clone(), wtyczka: p.folder_wtyczki(), mcp, claude, zmienne }
 }
 
 /// Liczy się sekundę, więc tylko raz. Zapisany razem z kluczem, bo do innego klucza należy inny kod.

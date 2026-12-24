@@ -4248,6 +4248,7 @@ dependencies = [
  "anyhow",
  "serde",
  "serde_json",
+ "static_vcruntime",
  "tokio",
  "windows-sys 0.61.2",
  "wspolne",

@@ -89,6 +89,14 @@ impl Profil {
     pub fn folder_wtyczki(&self) -> PathBuf {
         self.dane.join("wtyczka")
     }
+    /// Stan przesyłek. Same dane leżą w ukrytym folderze obok miejsca, do którego trafią.
+    pub fn folder_przesylek(&self) -> PathBuf {
+        self.dane.join("pliki")
+    }
+    /// Pamięć podręczna okien. Bez niej program działa tak samo.
+    pub fn folder_okien(&self) -> PathBuf {
+        self.dane.join("okna")
+    }
     /// Nazwa blokady „działa tylko jeden egzemplarz”, osobna dla każdego profilu.
     pub fn blokada(&self) -> String {
         self.rura.rsplit('\\').next().unwrap_or("przesmyk").to_owned()

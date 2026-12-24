@@ -174,8 +174,8 @@ async fn proba(swiat: &Swiat, listow: u64, ziarno: u64) -> Result<()> {
     let start = Instant::now();
     let (tx, spokoj) = watch::channel(false);
     let mut meczenie = JoinSet::new();
-    for i in 0..2 {
-        let (s, spokoj, los) = (strony[i].clone(), spokoj.clone(), StdRng::seed_from_u64(ziarno + 1 + i as u64));
+    for (i, s) in strony.iter().enumerate() {
+        let (s, spokoj, los) = (s.clone(), spokoj.clone(), StdRng::seed_from_u64(ziarno + 1 + i as u64));
         meczenie.spawn(async move { s.meczenie(spokoj, los).await });
     }
     let mut rozmowy = JoinSet::new();

@@ -35,11 +35,11 @@ pub fn claude() -> PathBuf {
     p.unwrap_or_else(|| PathBuf::from(std::env::var_os("USERPROFILE").unwrap()).join(r".local\bin\claude.exe"))
 }
 
-/// Program wtyczki, zbudowany obok prób.
-fn mcp() -> PathBuf {
+/// Prawdziwy program, zbudowany obok prób.
+pub fn gotowy(nazwa: &str) -> PathBuf {
     let ja = std::env::current_exe().unwrap();
-    let mut obok = ja.ancestors().skip(1).take(2).map(|f| f.join("przesmyk-mcp.exe"));
-    obok.find(|p| p.is_file()).expect("najpierw: cargo build -p przesmyk-mcp")
+    let mut obok = ja.ancestors().skip(1).take(2).map(|f| f.join(nazwa));
+    obok.find(|p| p.is_file()).unwrap_or_else(|| panic!("nie ma {nazwa}, najpierw: cargo build -p przesmyk -p przesmyk-mcp"))
 }
 
 pub struct Swiat {
@@ -112,7 +112,7 @@ impl Swiat {
             wersja: "0.0.0".into(),
             przekazniki: self.przekazniki.clone(),
             katalog: Arc::new(self.katalog.clone()),
-            mcp: mcp(),
+            mcp: gotowy("przesmyk-mcp.exe"),
             claude: Some(claude()),
             zmienne: zmienne.clone(),
             czasy,
@@ -155,7 +155,8 @@ pub struct Komputer {
     wyjscia: Wyjscia,
     pub api: Api,
     pub folder: PathBuf,
-    zmienne: Vec<(String, String)>,
+    /// Dane i ustawienia Claude Code tego komputera. Bez nich prawdziwy program trafiłby w dane właściciela.
+    pub zmienne: Vec<(String, String)>,
 }
 
 impl Komputer {

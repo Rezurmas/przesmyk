@@ -4,4 +4,4 @@
 pub mod api;
 mod swiat;
 
-pub use swiat::{Komputer, Rozmowa, Swiat, claude};
+pub use swiat::{Komputer, Rozmowa, Swiat, claude, gotowy};
