@@ -200,6 +200,25 @@ async fn porzucenie_w_trakcie_kasuje_tylko_niedokonczone() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn odlaczony_dysk_nie_zostawia_resztek_na_zawsze() {
+    let f = Folder::nowy("odlaczony");
+    let p = Para::nowa(&f, 4096, vec![f.plik("1.bin", losowe(500_000))]).await;
+    assert_eq!(p.wyslij(&Lacze::zrywane(p.b.dyn_(), p.a.ja, 200_000)).await, DROGA);
+    let schowany = p.cel.with_file_name("odłączony");
+    for _ in 0..100 {
+        if fs::rename(&p.cel, &schowany).is_ok() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    p.b.p.porzuc(p.nr).await;
+    fs::rename(&schowany, &p.cel).unwrap();
+    assert_eq!(resztki(&p.cel).len(), 1);
+    p.b.p.posprzataj(vec![]).await;
+    assert_eq!((resztki(&p.cel).len(), fs::read_dir(f.0.join("stan-b")).unwrap().count()), (0, 0));
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn sprzatanie_po_starcie_zostawia_otwarte() {
     let f = Folder::nowy("sprzatanie");
     let p = Para::nowa(&f, 4096, vec![f.plik("1.bin", losowe(500_000))]).await;
