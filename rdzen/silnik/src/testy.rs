@@ -892,6 +892,8 @@ async fn odpisz_i_odrzuc() {
         *t == Tresc::Odpowiedz { na: nr, tekst: "jasne".into(), autor: Autor::Czlowiek, czlowiek: true }
     })
     .await;
+    // List wychodzi, zanim okno dostanie nowy stan, więc bez tego próba brała jeszcze starą sprawę
+    s.az("odpowiedziane pytanie znika", |s| s.czeka.is_empty()).await;
     let nr = s.pyta(OLA, "podasz hasło?").await;
     let x = s.sprawa(TypSprawy::Pytanie).await;
     s.zrob(Polecenie::Nie { sprawa: x.id }).await;
