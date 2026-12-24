@@ -755,6 +755,12 @@ async fn odpowiedz_czeka_gdy_claude_nie_czyta_od_razu() {
     assert!(!s.uzyj_teraz("a", listy()).await.contains("hasła"));
     assert!(!s.uzyj_teraz("a", Co::Listy { numer: Some(nr.krotko()) }).await.contains("hasła"));
     let x = s.sprawa(TypSprawy::Odpowiedz).await;
+    // Numery z obu kierunków mogą się pokryć. Wycofanie pytania nie zastępuje zgody na odczyt.
+    s.list(OLA, nr, 2, pytanie("drugie pytanie")).await.unwrap();
+    s.list(OLA, Nr::losowy(), 3, Tresc::Wycofane { ktore: vec![nr], wygasly: false }).await.unwrap();
+    s.chwila().await;
+    assert!(s.czeka().iter().any(|sprawa| sprawa.id == x.id), "zniknęła zgoda na odczyt odpowiedzi");
+    assert!(!s.uzyj_teraz("a", listy()).await.contains("hasła"));
     s.zrob(Polecenie::Nie { sprawa: x.id }).await;
     s.chwila().await;
     assert!(s.dzwonki("a").is_empty());

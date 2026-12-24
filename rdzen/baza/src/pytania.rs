@@ -171,6 +171,7 @@ impl Widok<'_> {
         self.prepare_cached("UPDATE pytania SET stan = ?2, zmiana = ?3 WHERE id = ?1")?.execute(params![id, stan, teraz])?;
         self.prepare_cached(
             "DELETE FROM sprawy WHERE (osoba, nr) = (SELECT osoba, nr FROM pytania WHERE id = ?1)
+             AND (typ <> 'odpowiedz' OR (SELECT kierunek FROM pytania WHERE id = ?1) = 1)
              AND typ IN ('pytanie', 'odpowiedz', 'dosc', 'sprawdz', 'wygasl', 'wyslac', 'bez_pliku')",
         )?
         .execute([id])?;

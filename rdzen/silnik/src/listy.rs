@@ -81,6 +81,10 @@ impl Kontekst<'_> {
         czlowiek: bool,
         przeciecie: Option<i64>,
     ) -> Result<()> {
+        // Cudze pytanie nie może przejąć numeru naszej sprawy u tej samej osoby.
+        if self.w.pytanie(Kierunek::Do, o.id, &nr)?.is_some() {
+            return Ok(());
+        }
         self.w.policz_list(o.id, czlowiek, None)?;
         let sam = o.tryb == Tryb::Sam && o.folder.is_some();
         let mut p = Pytanie {
