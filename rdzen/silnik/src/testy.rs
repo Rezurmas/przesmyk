@@ -1166,6 +1166,28 @@ async fn wznow_wszystkich_nie_budzi_wstrzymanych() {
 // ---------------------------------------------------------------- pliki
 
 #[tokio::test(flavor = "multi_thread")]
+async fn odmowa_zwalnia_kolejke_plikow() {
+    let mut s = Swiat::nowy().await;
+    let nr = Nr::losowy();
+    let pliki = [paczka(1), paczka(2), paczka(3)];
+    let zalaczniki = pliki.iter().map(|p| Zalacznik { paczka: p.nr, nazwa: p.nazwa.clone(), bajty: p.bajty }).collect();
+    s.list(OLA, nr, 1, Tresc::Pytanie { tekst: "Co jest w plikach?".into(), zalaczniki, czlowiek: true }).await.unwrap();
+    for (i, p) in (2..).zip(pliki) {
+        let id = p.nr;
+        s.list(OLA, id, i, Tresc::Paczka(Paczka { do_pytania: Some(nr), ..p })).await.unwrap();
+        s.wyslano("zgoda na załącznik", decyzja(id, DecyzjaPaczki::Przyjeta)).await;
+    }
+    let czwarta = paczka(4);
+    let id = czwarta.nr;
+    s.list(OLA, id, 5, Tresc::Paczka(czwarta)).await.unwrap();
+    s.chwila().await;
+    assert_eq!(s.ile_wyslano(decyzja(id, DecyzjaPaczki::Przyjeta)), 0);
+    let x = s.sprawa(TypSprawy::Pytanie).await;
+    s.zrob(Polecenie::Nie { sprawa: x.id }).await;
+    s.wyslano("czwarta paczka po odmowie", decyzja(id, DecyzjaPaczki::Przyjeta)).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn zalacznik_wstrzymuje_pytanie() {
     let mut s = Swiat::nowy().await;
     s.otworz("a").await;

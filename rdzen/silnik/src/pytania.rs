@@ -193,7 +193,8 @@ impl Kontekst<'_> {
             self.wyslij(p.osoba, Nr::losowy(), &Tresc::DecyzjaPaczki { paczka: nr, decyzja: wspolne::protokol::DecyzjaPaczki::Odrzucona })?;
         }
         self.wyslij(p.osoba, Nr::losowy(), &Tresc::Odmowa { na: p.nr, powod })?;
-        Ok(())
+        let o = self.osoba(p.osoba)?;
+        self.rusz_kolejke(&o)
     }
 
     /// Kończy cudze pytanie po naszej stronie i zatrzymuje Claude'a, jeżeli właśnie nad nim pracuje.
