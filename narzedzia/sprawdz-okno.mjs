@@ -37,6 +37,8 @@ const BAZA = { numer: 10, program: '0.1.0', moj_kod: 'Miedziany Borsuk 4827', si
 const laczenie = (etap, reszta) => ({ laczenie: { etap, kod: 'Kremowa Jaskółka 3307', imie: 'Kremowa Jaskółka', wspolny: 'wspolny-1', slowa: ['latarnia', 'śliwka', 'filiżanka'], moje: false, jej: false, powod: null, tryb: 'ja', folder: null, ...reszta } });
 const klik = (a, i = 0) => `document.querySelectorAll('.tresc:not(.schodzi) [data-a="${a}"]')[${i}].click()`;
 const pisz = (id, t) => `{const i=document.getElementById('${id}');i.value=${JSON.stringify(t)};i.dispatchEvent(new Event('input',{bubbles:true}))}`;
+// Ktoś trzyma pliki nad środkiem elementu albo je tam upuszcza
+const nad = (zdarzenie, co) => `{const e=document.querySelectorAll('.tresc:not(.schodzi) ${co}')[0].getBoundingClientRect();__zd['tauri://drag-${zdarzenie}']({payload:{paths:[],position:{x:(e.left+e.width/2)*devicePixelRatio,y:(e.top+e.height/2)*devicePixelRatio}}})}`;
 const EKRANY = [
   ['pierwszy', { ludzie: [], wtyczka: 'pytaj' }], ['bez-claude', { ludzie: [], wtyczka: 'brak' }], ['pusty', { ludzie: [], rozmowy: [] }], ['glowny', { czeka: SPRAWY.slice(0, 2) }],
   ['kod-podpowiedzi', {}, pisz('oKod', 'nocna w')], ['kod-caly', {}, pisz('oKod', 'nocna wydra 1193')], ['bez-sieci', { siec: false }, `if(document.querySelector('.baner'))throw new Error('straszy brakiem internetu od razu');await new Promise((o)=>setTimeout(o,6200));if(!document.querySelector('.baner'))throw new Error('nie mówi o braku internetu')`], ['dlugie-imiona', { ludzie: [{ ...BARTEK, imie: DLUGIE, kod: 'Cierpliwy Nietoperz 8888', kolejka: PLIKI }, { ...OLA, imie: ZLE }], klopot: { tekst: 'Zapora Windows nie wpuszcza połączeń do Przesmyku.', przycisk: 'Napraw', id: 'x' } }],
@@ -45,6 +47,7 @@ const EKRANY = [
   ['szukam', laczenie('szukam')], ['puka', laczenie('puka')], ['parowanie', laczenie('parowanie')], ['parowanie-moje', laczenie('parowanie', { moje: true })], ...['rozne', 'niema', 'cisza', 'limit', 'zerwane'].map((p) => ['stop-' + p, laczenie('stop', { powod: p })]),
   ['imie', laczenie('imie')], ['imie-to-samo', laczenie('imie'), pisz('oImie', 'bartek')], ['tryb', laczenie('tryb')], ['tryb-sam', laczenie('tryb', { tryb: 'sam', folder: 'sklep-z-herbata' })],
   ['osoba', { ludzie: [{ ...BARTEK, tryb: 'sam', folder: 'sklep-z-herbata' }] }, klik('osoba')], ['osoba-pliki', { ludzie: [{ ...BARTEK, imie: DLUGIE, kolejka: PLIKI }] }, klik('osoba'), WIECEJ], ['osoba-posrednio', { ludzie: [{ ...BARTEK, droga: POSREDNIO }] }, klik('osoba'), WIECEJ], ['osoba-bez-drogi', { ludzie: [{ ...BARTEK, droga: POSREDNIO, kolejka: [{ ...PLIKI[1], stan: 'czeka_na_droge' }] }] }, klik('osoba'), WIECEJ, `const n=document.querySelector('.tresc').innerText.split(${JSON.stringify(POSREDNIO.rada)}).length-1;if(n!==1)throw new Error('rada widoczna '+n+' razy')`], ['osoba-odmowa', { ludzie: [{ ...BARTEK, kolejka: PLIKI.slice(0, 1), klopot: ODMOWA }] }, klik('osoba')], ['glowny-odmowa', { ludzie: [{ ...BARTEK, klopot: ODMOWA }, OLA] }], ['usun', {}, klik('osoba'), klik('usun')],
+  ['upuszczanie', {}, nad('over', '.wiersz')], ['upuszczanie-obok', {}, nad('over', '.moj')], ['osoba-upuszczanie', {}, klik('osoba'), nad('over', '.zgody')],
   ['menu', { pauza: true }, "document.querySelector('[data-a=menu]').click()"], ['ustawienia', {}, "document.querySelector('[data-a=menu]').click()", "document.querySelector('.menu [data-a=ustawienia]').click()", klik('historia')],
 ];
 // ---------- przeglądarka ----------
@@ -62,7 +65,7 @@ async function karta() {
   const js = async (a) => { const r = await k('Runtime.evaluate', { expression: `(async()=>{${a}})()`, awaitPromise: true, returnByValue: true }); if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description); return r.result.value; };
   return { k, js, bledy };
 }
-const UDAWANY = (s) => `window.__s=${JSON.stringify(s)};window.__pol=[];window.__zd={};window.__TAURI__={core:{invoke:async(n,a)=>n==='stan'?window.__s:n==='podpowiedz'?(a.wpis.endsWith('1193')?{pelny:'Nocna Wydra 1193',zaproszenie:false,propozycje:[],brakuje_cyfr:0}:{pelny:null,zaproszenie:false,propozycje:['Nocna Wiewiórka ','Nocna Wikunia ','Nocna Wilczyca ','Nocna Wilga ','Nocna Wydra '],brakuje_cyfr:0}):(window.__pol.push(a.polecenie),{info:null,blad:null,osoba:null})},event:{listen:async(n,f)=>{window.__zd[n]=f}}};`;
+const UDAWANY = (s) => `window.__s=${JSON.stringify(s)};window.__pol=[];window.__zd={};window.__TAURI__={core:{invoke:async(n,a)=>n==='stan'?window.__s:n==='podpowiedz'?(a.wpis.endsWith('1193')?{pelny:'Nocna Wydra 1193',zaproszenie:false,propozycje:[],brakuje_cyfr:0}:{pelny:null,zaproszenie:false,propozycje:['Nocna Wiewiórka ','Nocna Wikunia ','Nocna Wilczyca ','Nocna Wilga ','Nocna Wydra '],brakuje_cyfr:0}):(window.__pol.push(a.polecenie||{co:n,...a}),{info:null,blad:null,osoba:null})},event:{listen:async(n,f)=>{window.__zd[n]=f}}};`;
 const SPRAWDZ = `const zle=[],t=document.querySelector('.tresc:not(.schodzi)'),W=innerWidth,H=innerHeight;
   if(document.querySelector('.zlosliwe'))zle.push('cudzy tekst wszedł jako kod strony');
   if(document.documentElement.scrollWidth>W||t.scrollWidth>t.clientWidth)zle.push('wystaje w bok');
@@ -96,6 +99,17 @@ const kolej = EKRANY.slice(); await Promise.all(Array.from({ length: 6 }, async 
     __zd.stan({payload:{...__s,numer:9,moj_kod:'Stary Kod 0000'}});const a=kod();__zd.stan({payload:{...__s,numer:11,moj_kod:'Nowy Kod 1111',ludzie:[]}});await new Promise((o)=>setTimeout(o,50));
     const e=document.activeElement;return [a.includes('Borsuk'),kod().includes('Nowy'),e.id==='oKod'&&e.value==='nocna w'&&e.selectionStart===2]`);
   ['pokazał starszy stan', 'nie pokazał nowszego stanu', 'nowy stan ruszył pole, w którym ktoś pisze'].forEach((t, i) => { if (!r[i]) { klopoty++; console.log('  ' + t); } }); }
+
+// Upuszczone pliki idą tylko do osoby pod kursorem, a do wstrzymanej wcale
+{ const c = await karta(); await c.k('Page.addScriptToEvaluateOnNewDocument', { source: UDAWANY({ ...BAZA, ludzie: [BARTEK, OLA] }) }); await c.k('Page.navigate', { url: `http://127.0.0.1:${serwer.address().port}/` }); await spij(400);
+  const r = await c.js(`const cel=()=>[...document.querySelectorAll('.cel')].map((e)=>e.dataset.id||'pliki').join(),napis=()=>document.querySelector('.info.jest')?.textContent||'',w=[];
+    const poszlo=()=>JSON.stringify(__pol.splice(0)),chwila=()=>new Promise((o)=>setTimeout(o,30));
+    ${nad('enter', '.wiersz')};w.push(cel()==='2'&&napis().startsWith('Upuść, a poleci'));${nad('over', '.moj')};w.push(cel()===''&&napis().includes('z listy'));
+    ${nad('drop', '.moj')};await chwila();w.push(poszlo()==='[]');${nad('over', '.wiersz')};__zd['tauri://drag-leave']({});w.push(cel()===''&&napis()==='');
+    ${nad('drop', '.wiersz')};await chwila();w.push(poszlo()==='[{"co":"upuszczono","osoba":2}]'&&cel()===''&&napis()==='');
+    __zd.stan({payload:{...__s,numer:11,ludzie:[{...__s.ludzie[0],lacznosc:'wstrzymano',stop:true}]}});${nad('over', '.wiersz')};w.push(cel()===''&&napis().includes('wznów'));${nad('drop', '.wiersz')};await chwila();w.push(poszlo()==='[]');
+    return w`);
+  ['nie zaznacza osoby pod plikami', 'zaznacza kogoś, choć pliki są obok', 'wysyła upuszczone obok', 'zaznaczenie zostaje po wyjściu z okna', 'nie wysyła upuszczonych na osobę', 'zaznacza wstrzymaną', 'wysyła do wstrzymanej'].forEach((t, i) => { if (!r[i]) { klopoty++; console.log('  upuszczanie: ' + t); } }); }
 
 if (OBRAZKI) { // dwa zbiorcze obrazki zamiast kilkudziesięciu osobnych
   zdjecia.sort((a, b) => EKRANY.findIndex((e) => e[0] === a[0]) - EKRANY.findIndex((e) => e[0] === b[0]));

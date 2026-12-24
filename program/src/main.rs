@@ -18,7 +18,7 @@ use anyhow::{Context, Result, ensure};
 use calosc::{Calosc, Ustawienia};
 use silnik::{Czasy, DoSystemu, Silnik, Wyjscia};
 use spotkanie::KatalogPkarr;
-use tauri::{AppHandle, Emitter, Manager, RunEvent, WindowEvent};
+use tauri::{AppHandle, DragDropEvent, Emitter, Manager, RunEvent, WindowEvent};
 use tokio::sync::{mpsc, watch};
 use tracing_appender::rolling::{RollingFileAppender, Rotation};
 use wspolne::{
@@ -75,16 +75,21 @@ fn uruchom() -> Result<()> {
     let program = okno::Program { silnik: calosc.silnik.clone(), stan: wyjscia.stan.clone() };
     let app = tauri::Builder::default()
         .manage(program)
+        .manage(okno::Upuszczone::default())
         .manage(przejscie::Miejsce::default())
-        .invoke_handler(tauri::generate_handler![okno::stan, okno::polecenie, okno::podpowiedz, przejscie::pasek, przejscie::kartka, przejscie::z_karty])
-        .on_window_event(|w, e| {
+        .invoke_handler(tauri::generate_handler![okno::stan, okno::polecenie, okno::podpowiedz, okno::upuszczono, przejscie::pasek, przejscie::kartka, przejscie::z_karty])
+        .on_window_event(|w, e| match e {
             // Zamknięcie okna tylko je chowa. Program kończy się z menu ikony przy zegarze.
-            if let WindowEvent::CloseRequested { api, .. } = e {
+            WindowEvent::CloseRequested { api, .. } => {
                 api.prevent_close();
                 if w.label() == okno::GLOWNE {
                     let _ = w.hide();
                 }
             }
+            WindowEvent::DragDrop(DragDropEvent::Drop { paths, .. }) if w.label() == okno::GLOWNE => {
+                w.state::<okno::Upuszczone>().zamien(paths.clone());
+            }
+            _ => {}
         })
         .setup(move |app| {
             let app = app.handle();

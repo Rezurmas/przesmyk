@@ -92,6 +92,8 @@ pub struct WLocie {
     pub zostalo_s: Option<u32>,
     pub sprawdza: bool,
     pub nieudane: u32,
+    /// Pliki już raz urosły po zapowiedzi i idą od nowa.
+    pub urosla: bool,
 }
 
 /// Zadanie, które kończy się razem z tym, kto je zlecił.

@@ -3,5 +3,5 @@
   "identifier": "glowne",
   "description": "Główne okno. Tylko ono może zmieniać zgody.",
   "windows": ["glowne"],
-  "permissions": ["allow-stan", "allow-polecenie", "allow-podpowiedz", "core:event:allow-listen", "core:event:allow-unlisten", "core:window:allow-start-dragging"]
+  "permissions": ["allow-stan", "allow-polecenie", "allow-podpowiedz", "allow-upuszczono", "core:event:allow-listen", "core:event:allow-unlisten", "core:window:allow-start-dragging"]
 }

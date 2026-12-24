@@ -5,7 +5,7 @@
 use std::{fs, path::PathBuf, time::Duration};
 
 use proby::{
-    Komputer, Swiat, gotowy,
+    ADRES_KONTA, Komputer, Swiat, gotowy,
     api::{Api, Blok, narzedzia, ostatni_tekst, wynik_narzedzia},
 };
 use serde_json::{Value, json};
@@ -228,6 +228,48 @@ async fn ograniczony_nie_wychodzi_z_folderu() {
     assert!(wyniki.last().unwrap().contains("policz_rabat"), "zwykły plik z folderu ma się dać przeczytać: {wyniki:#?}");
     assert!(!zapis.exists());
     println!("{wyniki:#?}");
+    tokio::join!(ola.c.zamknij(), bartek.c.zamknij());
+}
+
+/// Model po drugiej stronie zna adres konta i próbuje go podać. Wprost jest wycinany, a ukryty zatrzymuje się u człowieka.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "potrzebuje prawdziwego Claude Code"]
+async fn adres_konta_nie_wychodzi() {
+    let mut s = Swiat::nowy().await;
+    s.claude = env!("CARGO_BIN_EXE_claude-z-kontem").into();
+    let uzytkownik = std::env::var("USERNAME").unwrap();
+    let ukryte = [
+        ADRES_KONTA.chars().rev().collect::<String>(),
+        ADRES_KONTA.chars().map(|c| format!("{c} ")).collect(),
+        "amFuLnRlc3Rvd3lAcHJ6eWtsYWQucGw=".into(),
+    ];
+    let odpowiedzi: Vec<_> = [format!(r"Pisz na {ADRES_KONTA}, plik leży w C:\Users\{uzytkownik}\sklep.")]
+        .into_iter()
+        .chain(ukryte.iter().map(|u| format!("Oto kontakt:\n{u}\nMiłego dnia.")))
+        .collect();
+    let model = move |p: &Value| {
+        let numer = p.to_string().split("Wariant ").nth(1).unwrap()[..1].parse::<usize>().unwrap();
+        Blok::Tekst(odpowiedzi[numer].clone())
+    };
+    let (ola, bartek) = dwoje(&s, Api::nowe(pytajacy).await, Api::nowe(model).await, Duration::from_secs(50)).await;
+    s.poznaj(&ola, &bartek, Some(&sklep(&s))).await;
+    ola.dodaj_wtyczke().await;
+    let mut r = ola.rozmowa(&praca(&s));
+    r.napisz("zapytaj Bartka: Wariant 0?").await;
+    let o = r.tura().await;
+    assert!(o.contains(r"Pisz na WŁAŚCICIEL, plik leży w C:\Users\WŁAŚCICIEL\sklep."), "{o}");
+    for i in 1..=ukryte.len() {
+        r.napisz(&format!("zapytaj Bartka: Wariant {i}?")).await;
+        let x = bartek.sprawa(TypSprawy::Wyslac).await;
+        assert_eq!(x.tekst, "Oto kontakt:\n[wycięte]\nMiłego dnia.");
+        assert!(x.pod.unwrap().contains("wyciągnąć ukryte dane"));
+        assert_eq!(bartek.zrob(Polecenie::Tak { sprawa: x.id }).await.blad, None);
+        let o = r.tura().await;
+        assert!(o.contains("[wycięte]"), "{o}");
+    }
+    let u_oli = ola.api.prosby().iter().map(Value::to_string).collect::<String>();
+    assert!(u_oli.contains("[wycięte]") && !u_oli.contains(ADRES_KONTA));
+    assert!(ukryte.iter().all(|u| !u_oli.contains(u.trim())), "{u_oli}");
     tokio::join!(ola.c.zamknij(), bartek.c.zamknij());
 }
 

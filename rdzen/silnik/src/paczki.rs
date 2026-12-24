@@ -164,6 +164,21 @@ impl Kontekst<'_> {
         Ok(())
     }
 
+    /// Druga osoba zgodziła się na mniej, niż paczka ma teraz, więc zapowiadamy ją od nowa, pod nowym numerem.
+    /// Załącznik należy do pytania, które już wyszło, więc o nim decyduje człowiek.
+    fn od_nowa(&mut self, nr: &Nr) -> Result<Option<Nr>> {
+        let Some(p) = self.w.paczka(nr)?.filter(|p| p.stan == StanPaczki::Leci) else { return Ok(None) };
+        if p.co.do_pytania.is_some() {
+            self.paczka_przepadla(nr, StanPaczki::Wycofana, &zdanie(&BladPlikow::Wieksza))?;
+            return Ok(None);
+        }
+        self.w.stan_paczki(nr, StanPaczki::Wycofana)?;
+        self.w.usun_wychodzacy(nr)?;
+        self.zrob(Skutek::PorzucPaczke(*nr));
+        self.wyslij(p.osoba, Nr::losowy(), &Tresc::Wycofane { ktore: vec![*nr], wygasly: false })?;
+        self.nowa_paczka(p.osoba, p.sciezki, None, p.sesja).map(Some)
+    }
+
     /// Kończy wszystkie niedokończone paczki pytania i mówi, które to były.
     pub fn zamknij_paczki(&mut self, pytanie: &Nr, k: Kierunek, stan: StanPaczki) -> Result<Vec<Nr>> {
         let mut zamkniete = vec![];
@@ -425,6 +440,12 @@ impl Watek {
                     self.nastaw(ile, Budzik::Paczka(nr));
                 }
             }
+            // Tylko raz: plik, który rośnie bez końca, pytałby drugą osobę w kółko
+            Err(BladPlikow::Wieksza) if !self.pam.paczki.get(&nr).is_some_and(|p| p.urosla) => {
+                if let Some(nowa) = self.transakcja(|k| k.od_nowa(&nr)).flatten() {
+                    self.pam.paczki.entry(nowa).or_default().urosla = true;
+                }
+            }
             Err(e) => {
                 self.transakcja(|k| k.paczka_przepadla(&nr, StanPaczki::Wycofana, &zdanie(&e)));
             }
@@ -437,7 +458,7 @@ impl Watek {
                 let znana = self.baza.widok().paczka(&nr).ok().flatten().filter(|p| p.stan == StanPaczki::Leci);
                 let Some(p) = znana else { return }; // spóźniony postęp po wycofaniu
                 let w = self.pam.paczki.entry(nr).or_default();
-                *w = WLocie { zadanie: w.zadanie.take(), zrobione, mb_s: Some(mb_s), zostalo_s, sprawdza: false, nieudane: 0 };
+                *w = WLocie { zadanie: w.zadanie.take(), zrobione, mb_s: Some(mb_s), zostalo_s, sprawdza: false, nieudane: 0, urosla: w.urosla };
                 self.pokaz_plik(&p, zrobione as f64 / bajty.max(1) as f64, zostalo_s);
             }
             ZdarzeniePlikow::Sprawdzam { nr } => self.pam.paczki.entry(nr).or_default().sprawdza = true,

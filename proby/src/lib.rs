@@ -5,3 +5,6 @@ pub mod api;
 mod swiat;
 
 pub use swiat::{Komputer, Rozmowa, Swiat, claude, gotowy};
+
+/// Konto, które ma `claude-z-kontem`.
+pub const ADRES_KONTA: &str = "jan.testowy@przyklad.pl";
