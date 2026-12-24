@@ -14,10 +14,9 @@ const WPIS: usize = 40;
 
 pub struct Mapa {
     sciezka: PathBuf,
-    plik: File,
+    plik: Option<File>,
     wersja: Suma,
     sumy: Vec<Option<Suma>>,
-    ile: u32,
     dlugosc: u64,
 }
 
@@ -32,17 +31,24 @@ fn wpis(wersja: &Suma, i: u32, s: &Suma) -> [u8; WPIS] {
 }
 
 impl Mapa {
+    /// Mapa bez pliku, dopóki prawdziwa nie zostanie otwarta.
+    pub fn pusta() -> Self {
+        Self { sciezka: PathBuf::new(), plik: None, wersja: [0; 32], sumy: vec![], dlugosc: 0 }
+    }
+
     /// Mapa innej wersji paczki liczy się jak żadna.
     pub fn otworz(sciezka: &Path, wersja: &Suma, kawalkow: u32) -> io::Result<Self> {
         let mut plik = OpenOptions::new().read(true).write(true).create(true).truncate(false).open(sciezka)?;
         let mut b = vec![];
         plik.read_to_end(&mut b)?;
-        let mut m = Self { sciezka: sciezka.to_owned(), plik, wersja: *wersja, sumy: vec![None; kawalkow as usize], ile: 0, dlugosc: 32 };
+        let sumy = vec![None; kawalkow as usize];
+        let mut m = Self { sciezka: sciezka.to_owned(), plik: None, wersja: *wersja, sumy, dlugosc: 32 };
         if !b.starts_with(wersja) {
-            m.plik.set_len(0)?;
-            m.plik.seek(SeekFrom::Start(0))?;
-            m.plik.write_all(wersja)?;
-            m.plik.sync_data()?;
+            plik.set_len(0)?;
+            plik.seek(SeekFrom::Start(0))?;
+            plik.write_all(wersja)?;
+            plik.sync_data()?;
+            m.plik = Some(plik);
             return Ok(m);
         }
         for w in b[32..].chunks_exact(WPIS) {
@@ -53,14 +59,14 @@ impl Mapa {
             m.zapamietaj(i, s);
             m.dlugosc += WPIS as u64;
         }
-        m.plik.set_len(m.dlugosc)?;
-        m.plik.seek(SeekFrom::End(0))?;
+        plik.set_len(m.dlugosc)?;
+        plik.seek(SeekFrom::End(0))?;
+        m.plik = Some(plik);
         Ok(m)
     }
 
     fn zapamietaj(&mut self, i: u32, s: Suma) {
         if let Some(m) = self.sumy.get_mut(i as usize) {
-            self.ile += m.is_none() as u32;
             *m = Some(s);
         }
     }
@@ -68,10 +74,11 @@ impl Mapa {
     /// Wołać dopiero, gdy dane kawałka są na dysku.
     pub fn dopisz(&mut self, i: u32, s: Suma) -> io::Result<()> {
         let w = wpis(&self.wersja, i, &s);
-        if let Err(e) = self.plik.write_all(&w).and_then(|()| self.plik.sync_data()) {
+        let plik = self.plik.as_mut().ok_or(io::ErrorKind::NotFound)?;
+        if let Err(e) = plik.write_all(&w).and_then(|()| plik.sync_data()) {
             // Urwany wpis przesunąłby wszystkie następne
-            self.plik.set_len(self.dlugosc)?;
-            self.plik.seek(SeekFrom::End(0))?;
+            plik.set_len(self.dlugosc)?;
+            plik.seek(SeekFrom::End(0))?;
             return Err(e);
         }
         self.dlugosc += WPIS as u64;
@@ -83,7 +90,7 @@ impl Mapa {
     pub fn zapomnij(&mut self, zle: &[u32]) -> io::Result<()> {
         for &i in zle {
             if let Some(m) = self.sumy.get_mut(i as usize) {
-                self.ile -= m.take().is_some() as u32;
+                *m = None;
             }
         }
         let mut b = self.wersja.to_vec();
@@ -92,9 +99,12 @@ impl Mapa {
                 b.extend(wpis(&self.wersja, i as u32, s));
             }
         }
+        // Najpierw zamykamy, bo Windows nie podmieni otwartego pliku
+        self.plik = None;
         zapisz_trwale(&self.sciezka, &b)?;
-        self.plik = OpenOptions::new().read(true).write(true).open(&self.sciezka)?;
-        self.plik.seek(SeekFrom::End(0))?;
+        let mut plik = OpenOptions::new().read(true).write(true).open(&self.sciezka)?;
+        plik.seek(SeekFrom::End(0))?;
+        self.plik = Some(plik);
         self.dlugosc = b.len() as u64;
         Ok(())
     }
@@ -102,11 +112,12 @@ impl Mapa {
     pub fn suma(&self, i: u32) -> Option<Suma> {
         self.sumy.get(i as usize).copied().flatten()
     }
-    pub fn ile(&self) -> u32 {
-        self.ile
+    #[cfg(test)]
+    pub fn ile(&self) -> usize {
+        self.sumy.iter().flatten().count()
     }
-    pub fn cala(&self) -> bool {
-        self.ile as usize == self.sumy.len()
+    pub fn brakuje(&self) -> Vec<u32> {
+        self.sumy.iter().enumerate().filter(|(_, s)| s.is_none()).map(|(i, _)| i as u32).collect()
     }
 
     /// Po jednym bicie na kawałek, od najmłodszego.
@@ -174,9 +185,9 @@ mod testy {
         for i in 0..4 {
             m.dopisz(i, [i as u8; 32]).unwrap();
         }
-        assert!(m.cala());
+        assert!(m.brakuje().is_empty());
         m.zapomnij(&[1, 2]).unwrap();
-        assert_eq!((m.ile(), m.cala()), (2, false));
+        assert_eq!((m.ile(), m.brakuje()), (2, vec![1, 2]));
         m.dopisz(2, [8; 32]).unwrap();
         drop(m);
         let m = Mapa::otworz(&p, &[1; 32], 4).unwrap();

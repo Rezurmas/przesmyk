@@ -7,16 +7,16 @@ use async_trait::async_trait;
 use baza::Baza;
 use bytes::Bytes;
 use klod::KonfigKlod;
+use pliki::Miejsce;
 use siec::Przekazniki;
 use silnik::{Czasy, Czesci, KonfigSilnika, Silnik, Wyjscia};
 use spotkanie::Katalog;
-use tokio::{sync::mpsc, task::JoinHandle};
+use tokio::task::JoinHandle;
 use wspolne::{
-    Klucz, Nr,
+    Klucz,
     kod::Kod,
     profil::Profil,
-    protokol::Paczka,
-    styki::{BladPlikow, Kanal, Odbiorca, Pliki, Siec, Spisane, Strumien},
+    styki::{Odbiorca, Pliki, Siec, Strumien},
     teraz_ms,
     tozsamosc::{Punkt, Tozsamosc},
 };
@@ -72,8 +72,8 @@ pub async fn uruchom(u: Ustawienia) -> Result<(Calosc, Wyjscia)> {
     let (silnik, rozruch) = Silnik::nowy(konfig, baza);
     // Potok przed siecią: gdy program już działa, druga kopia kończy się tutaj i nie rusza cudzych połączeń
     let potok = silnik::potok::uruchom(silnik.clone(), p.rura.clone(), u.wersja).context("Przesmyk już działa")?;
-    let pliki: Arc<dyn Pliki> = Arc::new(BezPlikow);
-    let (_z_plikow, zdarzenia_plikow) = mpsc::unbounded_channel();
+    // Stan przesyłek jest w danych programu, a same dane w ukrytym folderze obok miejsca, do którego trafią
+    let (pliki, zdarzenia_plikow) = pliki::uruchom(p.dane.join("pliki"), Miejsce::prawdziwe()).context("przesyłanie plików")?;
     let k = siec::Konfig {
         tozsamosc,
         kod,
@@ -125,23 +125,4 @@ impl Odbiorca for DoSilnika {
     async fn plik(&self, od: Klucz, s: Strumien) {
         self.pliki.strumien(od, s).await;
     }
-}
-
-/// Dopóki nie ma skrzyni `pliki`, każda przesyłka mówi wprost, że się nie uda.
-struct BezPlikow;
-
-#[async_trait]
-impl Pliki for BezPlikow {
-    async fn spisz(&self, _: Nr, _: Vec<PathBuf>) -> Result<Spisane, BladPlikow> {
-        Err(BladPlikow::Dysk("ta wersja nie przesyła jeszcze plików".into()))
-    }
-    async fn wyslij(&self, _: Nr, _: Arc<dyn Kanal>) -> Result<(), BladPlikow> {
-        Err(BladPlikow::Nieznana)
-    }
-    async fn przyjmij(&self, _: Klucz, _: Paczka, _: PathBuf) -> Result<(), BladPlikow> {
-        Err(BladPlikow::Dysk("ta wersja nie przyjmuje jeszcze plików".into()))
-    }
-    async fn strumien(&self, _: Klucz, _: Strumien) {}
-    async fn porzuc(&self, _: Nr) {}
-    async fn posprzataj(&self, _: Vec<Nr>) {}
 }

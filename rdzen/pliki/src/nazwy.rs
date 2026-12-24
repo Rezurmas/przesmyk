@@ -63,11 +63,12 @@ fn rozdziel(n: &str) -> (&str, &str) {
 
 /// „raport.pdf”, „raport (2).pdf”, „raport (3).pdf”.
 pub fn z_numerem(n: &str, ktory: u32) -> String {
-    if ktory <= 1 {
-        return n.to_owned();
-    }
-    let dopisek = format!(" ({ktory})");
-    let krotsza = skroc(n, MAX - dopisek.len());
+    if ktory <= 1 { n.to_owned() } else { z_dopiskiem(n, &format!(" ({ktory})")) }
+}
+
+/// Dopisek przed rozszerzeniem, a całość nadal mieści się w granicy Windows.
+pub fn z_dopiskiem(n: &str, dopisek: &str) -> String {
+    let krotsza = skroc(n, MAX.saturating_sub(dopisek.encode_utf16().count()));
     let (rdzen, koncowka) = rozdziel(&krotsza);
     format!("{rdzen}{dopisek}{koncowka}")
 }

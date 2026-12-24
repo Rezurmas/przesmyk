@@ -16,7 +16,7 @@ use std::{
 use windows_sys::Win32::{
     Foundation::{HANDLE, INVALID_HANDLE_VALUE},
     Storage::FileSystem::{
-        BY_HANDLE_FILE_INFORMATION, FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_HIDDEN, FILE_ATTRIBUTE_OFFLINE,
+        BY_HANDLE_FILE_INFORMATION, FILE_ATTRIBUTE_HIDDEN, FILE_ATTRIBUTE_OFFLINE,
         FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS, FILE_ATTRIBUTE_RECALL_ON_OPEN, FILE_BASIC_INFO, FILE_FLAG_BACKUP_SEMANTICS,
         FILE_READ_ATTRIBUTES, FileBasicInfo, GetDiskFreeSpaceExW, GetFileInformationByHandle, GetFileInformationByHandleEx,
         MOVEFILE_WRITE_THROUGH, MoveFileExW, SetFileAttributesW,
@@ -108,7 +108,6 @@ pub struct Stempel {
 
 pub struct Opis {
     pub stempel: Stempel,
-    pub folder: bool,
     pub chmura: bool,
 }
 
@@ -131,7 +130,6 @@ pub fn opis(f: &File) -> io::Result<Opis> {
             zmiana: p.ChangeTime,
             numer: dwa(i.nFileIndexHigh, i.nFileIndexLow),
         },
-        folder: p.FileAttributes & FILE_ATTRIBUTE_DIRECTORY != 0,
         chmura: p.FileAttributes & CHMURA != 0,
     })
 }

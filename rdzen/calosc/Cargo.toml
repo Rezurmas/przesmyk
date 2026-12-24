@@ -11,6 +11,7 @@ async-trait.workspace = true
 baza.workspace = true
 bytes.workspace = true
 klod.workspace = true
+pliki.workspace = true
 siec.workspace = true
 silnik.workspace = true
 spotkanie.workspace = true

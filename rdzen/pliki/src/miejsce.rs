@@ -8,7 +8,7 @@ use std::{
 
 use wspolne::styki::BladPlikow;
 
-use crate::windows;
+use crate::{windows, zamek};
 
 /// Tyle zawsze zostaje wolne na dysku właściciela.
 pub const ZOSTAW: u64 = 10_000_000_000;
@@ -27,10 +27,6 @@ pub struct Miejsce {
 pub struct Rezerwacja {
     ile: Mutex<u64>,
     obiecane: Arc<Mutex<u64>>,
-}
-
-fn zamek<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 /// Ile naprawdę zajmie plik: całe klastry i wpis w spisie dysku.
