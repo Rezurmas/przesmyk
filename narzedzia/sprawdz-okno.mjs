@@ -108,6 +108,13 @@ const kolej = EKRANY.slice(); await Promise.all(Array.from({ length: 6 }, async 
   if (!await c.js("return document.querySelector('.tresc:not(.schodzi)').textContent.includes('Kiedy wysyłka?')")) { klopoty++; console.log('  nie widać drugiej sprawy'); }
   await c.js('__zd.pokaz({payload:{sprawa:1,odpisz:false}})');
   if (await c.js("return document.querySelector('.tresc:not(.schodzi) #oOdp')?.value") !== 'Tylko do pierwszej sprawy') { klopoty++; console.log('  zaczęta odpowiedź przepadła'); }
+  // „Wróć” i Escape tylko zwijają pole. Pusty szkic nie wraca do dawnego tekstu.
+  const zwin = async (jak) => { await c.js(jak); if (await c.js("return !!document.getElementById('oOdp')")) { klopoty++; console.log('  pole odpowiedzi się nie zwija'); } await c.js("document.querySelector('.tresc:not(.schodzi) [data-a=odpisz]').click()"); return c.js("const p = document.getElementById('oOdp'); return p.value + '|' + (document.activeElement === p) + '|' + p.selectionStart"); };
+  const ESC = "document.getElementById('oOdp').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))";
+  for (const [jak, opis] of [[ESC, 'Escape'], ["document.querySelector('[data-a=nieodpisuj]').click()", '„Wróć”']]) { const jest = await zwin(jak); if (jest !== 'Tylko do pierwszej sprawy|true|25') { klopoty++; console.log(`  ${opis} gubi zaczętą odpowiedź albo miejsce pisania: ${jest}`); } }
+  await c.js('__zd.pokaz({payload:{sprawa:10,odpisz:false}})'); await c.js('__zd.pokaz({payload:{sprawa:1,odpisz:true}})');
+  if (await c.js("return document.activeElement.id") !== 'oOdp') { klopoty++; console.log('  „Odpisz” na karcie nie wraca do pisania'); }
+  await c.js(pisz('oOdp', '')); if (await zwin(ESC) !== '|true|0') { klopoty++; console.log('  skasowany tekst wrócił'); }
 }
 
 // Odpowiedź bez otwartej rozmowy może tylko poczekać

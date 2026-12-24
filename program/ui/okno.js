@@ -235,18 +235,18 @@
   const tresc = () => el.querySelector('.tresc:not(.schodzi)');
   function rysuj() { const t = tresc(); dopasuj(t, zrob(w)); dorysuj(t); }
   const naglowek = () => { const e = tresc().querySelector('h2'); if (e) { e.tabIndex = -1; e.focus({ preventScroll: true }); } };
-  function skup(co) { const e = tresc().querySelector(co); if (e && !e.disabled) e.focus(); else naglowek(); }
+  function skup(co) { const e = tresc().querySelector(co); if (e && !e.disabled) e.focus(); else naglowek(); if (e?.tagName === 'TEXTAREA') e.setSelectionRange(e.value.length, e.value.length); }
 
   // Pasek okna stoi, wymienia się tylko środek: dalej wjeżdża z prawej, wstecz z lewej
   const KOLEJ = { wtyczka: -1, glowny: 0, puka: 1, osoba: 1, czeka: 1, ustawienia: 1, sprawa: 2, parowanie: 2, usun: 2, stop: 3, imie: 3, tryb: 4 };
   const szkice = new Map(); // zaczęte odpowiedzi, każda przy swojej sprawie
-  function odloz() { if (odpisuje) szkice.set(sprawa, odpisuje); odpisuje = null; }
+  function odloz() { if (odpisuje) szkice.set(sprawa, odpisuje); else if (odpisuje === '') szkice.delete(sprawa); odpisuje = null; }
   function pokazSprawe(id, odpisz = false) {
     if (!S.czeka.some((s) => s.id === id)) return;
     if (sprawa !== id) { odloz(); sprawa = id; }
     odpisuje ??= szkice.get(id) ?? null;
     idz('sprawa');
-    if (odpisz && odpisuje === null) AKC.odpisz();
+    if (odpisz) AKC.odpisz();
   }
 
   function idz(n) {
@@ -361,7 +361,7 @@
     tak: () => {
       const wybor = tresc().querySelector('#oDo');
       return wybor ? rob('oddaj_rozmowie', { sprawa, rozmowa: wybor.value }) : rob('tak', { sprawa });
-    }, nie: () => rob('nie', { sprawa }), odpisz: () => { odpisuje = ''; rysuj(); skup('#oOdp'); }, nieodpisuj: () => { szkice.delete(sprawa); odpisuje = null; rysuj(); skup('[data-a=odpisz]'); },
+    }, nie: () => rob('nie', { sprawa }), odpisz: () => { odpisuje ??= szkice.get(sprawa) ?? ''; rysuj(); skup('#oOdp'); }, nieodpisuj: () => { odloz(); rysuj(); skup('[data-a=odpisz]'); },
     plik: () => rob('wyslij_plik', { osoba, folder: false }), caly: () => rob('wyslij_plik', { osoba, folder: true }), odebrane: () => rob('odebrane', { osoba }), wycofaj: (b) => rob('wycofaj', { nr: JSON.parse(b.dataset.nr) }),
     folder: () => rob('wybierz_folder', { osoba: S.laczenie ? null : osoba }), wstrzymaj: () => rob('wstrzymaj', { osoba, tak: !ten().stop }),
     czyta: (b) => rob('czyta', { osoba, tak: b.checked }), wpuszcza: (b) => rob('wpuszcza', { osoba, tak: b.checked }), autostart: (b) => rob('autostart', { tak: b.checked }), nowi: (b) => rob('nowi', { tak: b.checked }),
