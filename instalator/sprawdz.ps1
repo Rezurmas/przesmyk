@@ -136,7 +136,7 @@ public struct Punkt { public int X, Y; }
     powershell -NoProfile -Command 'Set-DisplayResolution -Width 1920 -Height 1080 -Force' *> $null
     Write-Host "Ekran: $([Windows.Forms.SystemInformation]::VirtualScreen)"
 
-    New-Item $Okna -ItemType Directory -Force | Out-Null
+    $folderObrazkow = (New-Item $Okna -ItemType Directory -Force).FullName
     $powloka = New-Object -ComObject WScript.Shell
     $uia = [Windows.Automation.AutomationElement]
     # Okna programu, które naprawdę widać. Dwa okna przejścia Przesmyku czekają daleko poza ekranem.
@@ -151,8 +151,8 @@ public struct Punkt { public int X, Y; }
         }
     }
     # Tak przeczytałby je czytnik ekranu. Przyciski Inno przedstawiają się jako zwykłe pola, dlatego liczy się sam napis.
-    function Napisy($okna) {
-        foreach ($o in $okna) { try { $o.FindAll('Descendants', [Windows.Automation.Condition]::TrueCondition) | Where-Object { $_.Current.Name.Trim() } } catch { } }
+    function Napisy($wsrod) {
+        foreach ($o in $wsrod) { try { $o.FindAll('Descendants', [Windows.Automation.Condition]::TrueCondition) | Where-Object { $_.Current.Name.Trim() } } catch { } }
     }
     function Znajdz([string]$czyje, [string]$napis, [int]$sekund = 60) {
         $koniec = (Get-Date).AddSeconds($sekund)
@@ -166,8 +166,8 @@ public struct Punkt { public int X, Y; }
     function Obrazek([string]$nazwa, [string]$czyje, [switch]$ZZegarem, [switch]$Szybko) {
         if (-not $Szybko) { Start-Sleep 1 }
         $ekran = [Windows.Forms.SystemInformation]::VirtualScreen
-        $okna = @(Widoczne $czyje)
-        $brzegi = foreach ($o in $okna) {
+        $widac = @(Widoczne $czyje)
+        $brzegi = foreach ($o in $widac) {
             $r = [Przesmyk.Ekran+Ramka]::new()
             if ([Przesmyk.Ekran]::DwmGetWindowAttribute([IntPtr]$o.Current.NativeWindowHandle, 9, [ref]$r, 16) -eq 0) { $r }
         }
@@ -181,9 +181,9 @@ public struct Punkt { public int X, Y; }
         $b = [Drawing.Bitmap]::new($e.Width, $e.Height)
         $g = [Drawing.Graphics]::FromImage($b)
         $g.CopyFromScreen($e.Location, [Drawing.Point]::Empty, $e.Size)
-        $b.Save((Join-Path (Resolve-Path $Okna) "$nazwa.png"))
+        $b.Save((Join-Path $folderObrazkow "$nazwa.png"))
         $g.Dispose(); $b.Dispose()
-        foreach ($o in $okna) {
+        foreach ($o in $widac) {
             Write-Host "    okno: $($o.Current.Name)"
             foreach ($x in Napisy $o) { Write-Host "      $($x.Current.Name.Trim() -replace '\s+', ' ')" }
         }
