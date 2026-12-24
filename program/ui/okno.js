@@ -64,6 +64,7 @@
   let wpis = '', podp = null, blad = ''; // pole z kodem
   let imie = null, zastap = false, tryb = null; // pierwsze spotkanie
   let odpisuje = null, uwaga = '', skopiowany = false, naPewno = false, rozwin = false, menu = false, czasKopii = 0, czasInfo = 0;
+  let cel = null; // osoba, nad którą ktoś trzyma pliki
   let bezSieci = false, czasSieci = 0; // zaraz po starcie i po uśpieniu sieć wraca w kilka sekund, więc nie straszymy od razu
 
   const ten = () => S.ludzie.find((o) => o.id === osoba), ta = () => S.czeka.find((s) => s.id === sprawa);
@@ -138,7 +139,7 @@
       <form class="polacz" autocomplete="off"><label for="oKod">Wpisz kod drugiej osoby</label>
         <div class="pole"><span class="znakPola ${podp?.pelny ? 'jest' : ''}">${podp?.pelny && wyc(podp.pelny, 26)}</span><input id="oKod" placeholder="na przykład Nocna Wydra 1193" value="${wpis}" spellcheck="false" autocapitalize="words"><button type="submit" class="b1" ${S.pauza || bezSieci ? 'disabled' : ''}>Połącz</button></div>
         <div class="podp" aria-live="polite">${pole()}</div></form>
-      <section class="lista"><h2>Znajomi</h2>${S.ludzie.length ? S.ludzie.map((o) => h`<button type="button" class="wiersz ${o.lacznosc === 'polaczono' ? '' : 'nie'}" data-a="osoba" data-id="${o.id}">${wyc(o.kod, 38)}<span><b>${o.imie}</b><small>${o.kod}</small></span><em>${LACZNOSC[o.lacznosc]}<small>${dopisek(o)}</small></em></button>`) : h`<p class="pusto">Jeszcze nikogo. Wyślij komuś swój kod albo wpisz powyżej jego.</p>`}</section>
+      <section class="lista"><h2>Znajomi</h2>${S.ludzie.length ? S.ludzie.map((o) => h`<button type="button" class="wiersz ${o.lacznosc === 'polaczono' ? '' : 'nie'} ${cel === o.id ? 'cel' : ''}" data-a="osoba" data-id="${o.id}">${wyc(o.kod, 38)}<span><b>${o.imie}</b><small>${o.kod}</small></span><em>${LACZNOSC[o.lacznosc]}<small>${dopisek(o)}</small></em></button>`) : h`<p class="pusto">Jeszcze nikogo. Wyślij komuś swój kod albo wpisz powyżej jego.</p>`}</section>
       <footer>${S.rozmowy.length ? h`<label for="oRoz">Nowe pytania dostaje</label><select id="oRoz">${opcja('ostatnia', 'ostatnia rozmowa', S.dokad.gdzie === 'ostatnia')}${S.rozmowy.map((r) => opcja('r' + r.id, `rozmowa ${r.nazwa}`, S.dokad.gdzie === 'rozmowa' && S.dokad.id === r.id))}${opcja('ja', 'najpierw ja', S.dokad.gdzie === 'ja')}</select>` : h`<span>Żadna rozmowa z Claude'em nie jest otwarta.</span>`}</footer>`; },
 
     czeka: () => h`${wroc('Znajomi')}<h2 class="duzy">Czeka na Ciebie</h2>
@@ -172,7 +173,7 @@
     osoba: () => { const o = ten(), stoi = o.lacznosc === 'wstrzymano', jest = o.lacznosc === 'polaczono', d = o.droga; return h`${wroc('Znajomi')}
       <section class="kto">${wyc(o.kod, 76)}<div>${kto(o.imie)}<p>${o.kod}</p><p class="stan"><span class="${jest ? 'ok' : ''}">${DUZA(LACZNOSC[o.lacznosc])}</span>${!stoi && h`<button type="button" class="b3" data-a="wstrzymaj" aria-label="Wstrzymaj połączenie">Wstrzymaj</button>`}</p></div></section>
       ${S.pauza ? baner('Wszystkie połączenia wstrzymane.', 'pauza', 'Wznów') : o.stop && baner('Nic nie wejdzie ani nie wyjdzie.', 'wstrzymaj', 'Wznów')}
-      <section class="pliki"><div><button type="button" class="b1" data-a="plik" ${stoi ? 'disabled' : ''}>Wyślij plik</button><button type="button" class="b3" data-a="caly" ${stoi ? 'disabled' : ''}>Cały folder</button><button type="button" class="b3" data-a="odebrane" aria-label="Pokaż odebrane pliki">Odebrane</button></div>${klopot(o.klopot)}${kolejka(o)}${d?.rada && stoiBezDrogi(o) && h`<p class="rada">${d.rada}</p>`}</section>
+      <section class="pliki ${cel === o.id ? 'cel' : ''}"><div><button type="button" class="b1" data-a="plik" title="Możesz też upuścić pliki albo folder na to okno" ${stoi ? 'disabled' : ''}>Wyślij plik</button><button type="button" class="b3" data-a="caly" ${stoi ? 'disabled' : ''}>Cały folder</button><button type="button" class="b3" data-a="odebrane" aria-label="Pokaż odebrane pliki">Odebrane</button></div>${klopot(o.klopot)}${kolejka(o)}${d?.rada && stoiBezDrogi(o) && h`<p class="rada">${d.rada}</p>`}</section>
       <fieldset class="zgody"><legend>Gdy przyjdzie pytanie</legend>${TRYBY.map(([k, n]) => h`<label><input type="radio" name="oTryb2" value="${k}" ${o.tryb === k ? 'checked' : ''}>${n}</label>`)}${o.tryb === 'sam' && h`<div class="folderek">${folder(o.folder)}${!o.folder && h`<p>Dopóki go nie wybierzesz, pytania czekają na Ciebie.</p>`}</div>`}</fieldset>
       ${przel('czyta', o.czyta, 'Mój Claude od razu czyta odpowiedzi', 'Gdy wyłączone, czekają na Twoją zgodę')}
       ${przel('wpuszcza', o.wpuszcza, 'Pliki wchodzą bez pytania', 'Do 5 GB na dobę, większe czekają na zgodę')}
@@ -271,7 +272,8 @@
 
   // ---------- polecenia ----------
   // Krótki komunikat staje na chwilę w miejscu nazwy programu, więc nigdy nie zasłania przycisków
-  function info(t) { const i = el.querySelector('.info'); i.textContent = t; i.classList.add('jest'); clearTimeout(czasInfo); czasInfo = setTimeout(() => i.classList.remove('jest'), 2600); }
+  const bezInfo = () => el.querySelector('.info').classList.remove('jest');
+  function info(t, zostaje) { const i = el.querySelector('.info'); i.textContent = t; i.classList.add('jest'); clearTimeout(czasInfo); if (!zostaje) czasInfo = setTimeout(bezInfo, 2600); }
   function wynik(x) {
     if (x.info) info(x.info);
     if ((x.blad || '') !== uwaga) { uwaga = x.blad || ''; rysuj(); }
@@ -292,6 +294,30 @@
     const p = t.trim() ? await invoke('podpowiedz', { wpis: t }) : null;
     if (t !== wpis) return;
     podp = p; if (w === 'glowny') rysuj();
+  }
+
+  // Pliki upuszczone na okno. Na ekranie osoby całe okno jest dla niej, a na liście liczy się wiersz pod kursorem
+  const saPliki = (e) => S && e.dataTransfer.types.includes('Files');
+  function nadKim(e) {
+    if (w === 'osoba') return ten();
+    const wiersz = w === 'glowny' && e.target.closest('.tresc:not(.schodzi) [data-a=osoba]');
+    return wiersz ? S.ludzie.find((o) => o.id === +wiersz.dataset.id) : null;
+  }
+  function niosa(e) {
+    const o = e && nadKim(e), nowy = o && o.lacznosc !== 'wstrzymano' ? o.id : null;
+    if (!e) bezInfo(); else info(nowy != null ? 'Upuść, a poleci do tej osoby' : o ? 'Najpierw wznów połączenie' : 'Upuść na osobę z listy znajomych', true);
+    if (nowy !== cel) { cel = nowy; rysuj(); }
+  }
+  function nad(e) {
+    e.preventDefault(); if (saPliki(e)) niosa(e);
+    e.dataTransfer.dropEffect = saPliki(e) && cel != null ? 'copy' : 'none';
+  }
+  // Strona nie zna ścieżek, więc oddaje programowi same pliki, a on pyta o ścieżki przeglądarkę. Rzecz bez miejsca na dysku,
+  // na przykład obrazek przeciągnięty prosto z internetu, kończy się wyjątkiem.
+  function upuszczone(e) {
+    e.preventDefault(); if (!saPliki(e)) return;
+    niosa(e); const kto = cel; niosa(null); if (kto == null) return;
+    try { window.chrome.webview.postMessageWithAdditionalObjects(`upuszczone:${kto}`, e.dataTransfer.files); } catch (x) { console.error('upuszczone', x); wynik({ blad: 'Nie wiadomo, gdzie te pliki leżą na dysku. Zapisz je w folderze i użyj przycisku „Wyślij plik”.' }); }
   }
 
   function zwinMenu(fokus) { menu = false; const m = el.querySelector('.menu'), b = el.querySelector('[data-a=menu]'); if (m) m.remove(); b.setAttribute('aria-expanded', 'false'); if (fokus) b.focus(); }
@@ -339,8 +365,10 @@
   el.addEventListener('input', (e) => WYBOR[e.target.id || e.target.name]?.(e.target.value));
   el.addEventListener('toggle', (e) => { if (e.target.matches('details') && e.target.isConnected) rozwin = e.target.open; }, true);
   el.addEventListener('keydown', (e) => { if (e.key !== 'Escape') return; if (menu) zwinMenu(true); else if (odpisuje !== null) AKC.nieodpisuj(); else tresc().querySelector('.wroc')?.click(); });
-  // Upuszczony plik nie może otworzyć się zamiast okna, a prawy przycisk pokazywałby menu przeglądarki
-  for (const z of ['dragover', 'drop']) document.addEventListener(z, (e) => e.preventDefault());
+  // Każde z tych zdarzeń trzeba zatrzymać, bo inaczej upuszczony plik otworzyłby się zamiast okna
+  for (const z of ['dragenter', 'dragover']) document.addEventListener(z, nad);
+  document.addEventListener('drop', upuszczone); document.addEventListener('dragleave', (e) => { if (S && !e.relatedTarget) niosa(null); });
+  // Prawy przycisk pokazywałby menu przeglądarki
   document.addEventListener('contextmenu', (e) => { if (!e.target.closest('input, textarea, .arkusz')) e.preventDefault(); });
 
   Ikona.wstaw(el.querySelector('.mini'), 20);

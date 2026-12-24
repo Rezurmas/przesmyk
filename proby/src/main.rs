@@ -2,7 +2,9 @@
 //! w losowych chwilach i dokładnie na granicach zapisu. Na końcu obie bazy muszą zgadzać się co do jednego listu.
 //!
 //! `cargo run -p proby --features granice -- [ile listów] [ziarno]`, najpierw `cargo build -p przesmyk-mcp`.
+//! `cargo run -p proby --features granice -- dlugo <minuty> [ziarno]` trzyma jedno połączenie godzinami i usypia programy.
 
+mod dlugo;
 mod komputer;
 mod nadzorca;
 mod rozmowa;
@@ -19,8 +21,11 @@ fn main() -> Result<()> {
     {
         return tokio.block_on(komputer::dzialaj(Path::new(folder), przekaznik));
     }
+    let dlugo = a.first().is_some_and(|s| s == "dlugo");
+    let a = &a[usize::from(dlugo)..];
     let liczba = |i: usize| a.get(i).map(|s| s.parse::<u64>().context("to nie jest liczba")).transpose();
-    let ile = liczba(0)?.unwrap_or(1_000);
     let ziarno = liczba(1)?.unwrap_or_else(|| rand::random_range(0..1_000_000));
-    tokio.block_on(nadzorca::pilnuj(ile, ziarno))
+    tokio.block_on(async {
+        if dlugo { dlugo::badaj(liczba(0)?.unwrap_or(60), ziarno).await } else { nadzorca::pilnuj(liczba(0)?.unwrap_or(1_000), ziarno).await }
+    })
 }

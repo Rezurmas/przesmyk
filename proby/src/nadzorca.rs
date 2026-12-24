@@ -35,13 +35,13 @@ const NAJDLUZEJ_NA_LIST: Duration = Duration::from_millis(20);
 const MIEJSCA: [&str; 3] = ["przed", "po", "potwierdzenie"];
 
 /// Program działa, dopóki trzymamy jego wejście. Osobno, bo samo czekanie na proces też by je zamknęło.
-struct Program {
-    proces: Child,
+pub struct Program {
+    pub proces: Child,
     wejscie: Option<ChildStdin>,
 }
 
-struct Strona {
-    litera: char,
+pub struct Strona {
+    pub litera: char,
     folder: PathBuf,
     rura: String,
     przekaznik: String,
@@ -56,7 +56,7 @@ struct Smierci {
 }
 
 impl Strona {
-    fn uruchom(&self, miejsce: Option<String>) -> Result<Program> {
+    pub fn uruchom(&self, miejsce: Option<String>) -> Result<Program> {
         let dziennik = OpenOptions::new().create(true).append(true).open(self.dziennik())?;
         let mut c = Command::new(std::env::current_exe()?);
         c.arg("komputer").arg(&self.folder).arg(&self.przekaznik);
@@ -68,7 +68,7 @@ impl Strona {
         Ok(Program { wejscie: proces.stdin.take(), proces })
     }
 
-    fn dziennik(&self) -> PathBuf {
+    pub fn dziennik(&self) -> PathBuf {
         self.folder.join("proba.txt")
     }
 
@@ -107,14 +107,14 @@ impl Strona {
         Baza::otworz(&profil(&self.folder)?.plik_bazy())
     }
 
-    fn rozmowca(&self, numer: u64, druga: &Strona, licznik: &Arc<Licznik>) -> Rozmowca {
+    pub fn rozmowca(&self, numer: u64, druga: &Strona, licznik: &Arc<Licznik>) -> Rozmowca {
         let sesja = format!("{}{numer:02}", self.litera);
         Rozmowca::nowy(sesja, self.rura.clone(), druga.litera.to_string(), self.smierci.clone(), licznik.clone())
     }
 }
 
 /// Grzeczny koniec: program widzi zamknięte wejście i sam się wyłącza.
-async fn zamknij(mut p: Program) -> Result<()> {
+pub async fn zamknij(mut p: Program) -> Result<()> {
     drop(p.wejscie.take());
     let k = timeout(Duration::from_secs(15), p.proces.wait()).await??;
     ensure!(k.success(), "program nie zamknął się grzecznie: {k}");
@@ -134,7 +134,8 @@ pub async fn pilnuj(listow: u64, ziarno: u64) -> Result<()> {
     }
 }
 
-async fn proba(swiat: &Swiat, listow: u64, ziarno: u64) -> Result<()> {
+/// Dwa komputery, które już się znają. Oba są wyłączone.
+pub async fn para(swiat: &Swiat) -> Result<[Arc<Strona>; 2]> {
     let nikt = || Api::nowe(|_| unreachable!("w tej próbie nie ma Claude'a"));
     let (a, b) = (swiat.komputer("a", nikt().await, Czasy::default()).await, swiat.komputer("b", nikt().await, Czasy::default()).await);
     swiat.poznaj(&a, &b, None).await;
@@ -146,7 +147,11 @@ async fn proba(swiat: &Swiat, listow: u64, ziarno: u64) -> Result<()> {
         let rura = profil(&folder)?.rura;
         Ok(Arc::new(Strona { litera, folder, rura, przekaznik: swiat.adres_przekaznika.clone(), smierci: Default::default() }))
     };
-    let strony = [strona('a')?, strona('b')?];
+    Ok([strona('a')?, strona('b')?])
+}
+
+async fn proba(swiat: &Swiat, listow: u64, ziarno: u64) -> Result<()> {
+    let strony = para(swiat).await?;
     let licznik = Arc::new(Licznik::default());
 
     let programy = [strony[0].uruchom(None)?, strony[1].uruchom(None)?];
@@ -261,7 +266,7 @@ fn pytania(s: &Strona, k: Kierunek) -> Result<Vec<Pytanie>> {
 }
 
 /// Wszystkie pytania jednej strony, u niej i u drugiej osoby.
-fn porownaj(moja: &Strona, druga: &Strona) -> Result<u64> {
+pub fn porownaj(moja: &Strona, druga: &Strona) -> Result<u64> {
     let zadane = pytania(moja, Kierunek::Do)?;
     let dostane = pytania(druga, Kierunek::Od)?;
     let mut teksty = HashMap::new();

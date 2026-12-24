@@ -48,6 +48,8 @@ pub struct Swiat {
     katalog: KatalogPamiec,
     pub adres_przekaznika: String,
     pub folder: PathBuf,
+    /// Claude Code, którego używa program. Rozmowy właściciela zawsze są w prawdziwym.
+    pub claude: PathBuf,
 }
 
 impl Drop for Swiat {
@@ -79,7 +81,7 @@ impl Swiat {
         let folder = std::env::temp_dir().join(format!("przesmyk-calosc-{}", Nr::losowy()));
         std::fs::create_dir_all(&folder).unwrap();
         let przekazniki = Przekazniki::tylko([adres.parse().unwrap()]);
-        Self { przekaznik: s, przekazniki, katalog: KatalogPamiec::default(), adres_przekaznika: adres, folder }
+        Self { przekaznik: s, przekazniki, katalog: KatalogPamiec::default(), adres_przekaznika: adres, folder, claude: claude() }
     }
 
     /// Ile bajtów dotąd wpadło do przekaźnika.
@@ -113,7 +115,7 @@ impl Swiat {
             przekazniki: self.przekazniki.clone(),
             katalog: Arc::new(self.katalog.clone()),
             mcp: gotowy("przesmyk-mcp.exe"),
-            claude: Some(claude()),
+            claude: Some(self.claude.clone()),
             zmienne: zmienne.clone(),
             czasy,
         };

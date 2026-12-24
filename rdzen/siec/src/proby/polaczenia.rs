@@ -1,7 +1,10 @@
 use std::{sync::atomic::Ordering::Relaxed, time::Duration};
 
 use bytes::Bytes;
-use iroh::{Watcher, endpoint::Connection};
+use iroh::{
+    Watcher,
+    endpoint::{ConnectOptions, Connection},
+};
 use wspolne::{
     Klucz, Nr,
     protokol::{ALPN_DOM, ALPN_ZAPAS},
@@ -17,8 +20,10 @@ use crate::{
     czasy::Czasy,
     osoba::Tor,
     powitanie::{self, Powitanie},
+    predkosc::Pokretlo,
     ramka,
     strumien::Zrywany,
+    transport,
 };
 
 const S: fn(u64) -> Duration = Duration::from_secs;
@@ -39,16 +44,18 @@ async fn jednoczesny_start_na_petli_30_razy() {
             let ((ga, la), (gb, lb)) = (x.lacza(tor), y.lacza(tor));
             ga.is_some() && ga == gb && la.len() == 1 && la == lb
         };
+        let glowne = || [Tor::Dom, Tor::Zapas].map(|tor| [(&a, b.ja), (&b, a.ja)].map(|(x, y)| x.osoba(y).and_then(|o| o.lacza(tor).0)));
         az(S(20), "jedno wspólne połączenie na każdym torze", || {
             zgodne(Tor::Dom) && zgodne(Tor::Zapas) && a.wprost(b.ja) && b.wprost(a.ja)
         })
         .await;
         assert!(a.list(b.ja, "od a").await && b.list(a.ja, "od b").await);
-        // Uzgodnione ma zostać uzgodnione, a nie tylko mignąć.
-        let przed = a.osoba(b.ja).expect("osoba").lacza(Tor::Dom);
+        // Uzgodnione ma zostać uzgodnione, a nie tylko mignąć. Telefon drugiej strony, zaczęty w tej samej chwili, może się
+        // spóźnić i na chwilę dołożyć połączenie, ale nie wolno mu przejąć rozmowy i zaraz ma zniknąć.
+        let przed = glowne();
         tokio::time::sleep(MS(1500)).await;
-        assert!(zgodne(Tor::Dom) && zgodne(Tor::Zapas));
-        assert_eq!(a.osoba(b.ja).expect("osoba").lacza(Tor::Dom), przed);
+        assert_eq!(glowne(), przed);
+        az(S(10), "zostaje jedno", || zgodne(Tor::Dom) && zgodne(Tor::Zapas)).await;
         tokio::join!(a.siec.zamknij(), b.siec.zamknij());
     };
     for i in 0..30 {
@@ -82,10 +89,15 @@ impl Spoza {
     }
 
     async fn zadzwon(&self, do_kogo: &Tozsamosc, tor: Tor, przekaznik: &iroh::RelayUrl) -> Connection {
+        self.polacz(do_kogo, tor, przekaznik, ConnectOptions::new()).await
+    }
+
+    async fn polacz(&self, do_kogo: &Tozsamosc, tor: Tor, przekaznik: &iroh::RelayUrl, opcje: ConnectOptions) -> Connection {
         let (ktory, alpn) = if tor == Tor::Dom { (Punkt::Dom, ALPN_DOM) } else { (Punkt::Drzwi, ALPN_ZAPAS) };
         let id = iroh::EndpointId::from_bytes(do_kogo.punkt(ktory).bajty()).expect("klucz");
         let adres = iroh::EndpointAddr::new(id).with_relay_url(przekaznik.clone());
-        self.punkt.connect(adres, alpn).await.expect("połączenie, jeszcze bez powitania")
+        let dzwonienie = self.punkt.connect_with_opts(adres, alpn, opcje).await.expect("adres");
+        dzwonienie.await.expect("połączenie, jeszcze bez powitania")
     }
 
     fn powitanie(&self) -> Powitanie {
@@ -228,12 +240,47 @@ async fn po_powrocie_z_osoby_nic_juz_nie_dochodzi() {
         let teraz = std::time::Instant::now();
         a.siec.osoby(vec![wstrzymany.clone()]).await;
         let bylo = a.skrzynka.ile();
-        assert!(teraz.elapsed() < S(1), "wstrzymanie nie czeka, aż skończy się zapis");
+        // Zapis trwa minutę. Na spokojnym komputerze wstrzymanie zajmuje kilka milisekund, na przeciążonym bywa sekunda.
+        assert!(teraz.elapsed() < S(10), "wstrzymanie nie czeka, aż skończy się zapis");
         tokio::time::sleep(MS(150)).await;
         assert_eq!(a.skrzynka.ile(), bylo, "runda {runda}: list doszedł po powrocie z osoby()");
         nadawcy.shutdown().await;
     }
     tokio::join!(a.siec.zamknij(), b.siec.zamknij());
+}
+
+/// Dzwoniący daje mało miejsca, dopóki nie wie, z kim rozmawia. Gdyby czekające listy zajęły je przed odpowiedzią na
+/// powitanie, obie strony czekałyby na siebie do końca czasu na powitanie, a listy stałyby razem z nimi.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn listy_nie_wyprzedzaja_odpowiedzi_na_powitanie() {
+    let p = Przekaznik::nowy(MS(1)).await;
+    let (ta, tb) = dwoje();
+    let a = strona(&ta, petla(), std::slice::from_ref(&p.url), Czasy::default()).await;
+    let spoza = Spoza::nowy(std::sync::Arc::into_inner(tb).expect("jedyny właściciel"), Tor::Dom, &p.url).await;
+    a.siec.osoby(vec![znajomy(&spoza.t, None)]).await;
+    let mut nadawcy = tokio::task::JoinSet::new();
+    for _ in 0..32 {
+        let (siec, kto) = (a.siec.clone(), spoza.t.klucz());
+        nadawcy.spawn(async move {
+            loop {
+                if siec.list(kto, Bytes::from(vec![7u8; 1 << 20])).await.is_err() {
+                    tokio::time::sleep(MS(1)).await;
+                }
+            }
+        });
+    }
+    // Na listy nikt tu nie odpowiada, więc wszystkie czekają na następne połączenie i rzucają się na nie naraz.
+    let mut wczesniejsze = vec![];
+    for uruchomienie in 1..=12 {
+        let opcje = ConnectOptions::new().with_transport_config(transport::ustawienia(Pokretlo::nowe(Default::default())));
+        let x = spoza.polacz(&ta, Tor::Dom, &p.url, opcje).await;
+        let w = Powitanie { uruchomienie, ..spoza.powitanie() };
+        let odpowiedz = powitanie::dzwoniacy(&x, &w, S(3)).await;
+        assert!(odpowiedz.is_ok(), "połączenie {uruchomienie}: odpowiedź na powitanie utknęła za listami");
+        wczesniejsze.push(x);
+    }
+    nadawcy.shutdown().await;
+    a.siec.zamknij().await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

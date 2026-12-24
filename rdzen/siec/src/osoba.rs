@@ -118,6 +118,10 @@ impl Stan {
             Tor::Zapas => &mut self.tor_zapas,
         }
     }
+
+    fn wpuszcza(&mut self, w: &Powitanie, tor: Tor) -> bool {
+        !self.zamknieta && pasuje(&self.dom, &w.dom) && pasuje(&self.drzwi, &w.drzwi) && !self.tor(tor).lacza.contains_key(&w.polaczenie)
+    }
 }
 
 impl TorStan {
@@ -212,12 +216,16 @@ impl Osoba {
         zmiana
     }
 
+    /// Czy z tym powitaniem można wejść. Pytamy przed odpowiedzią, bo odmowa ma wyglądać tak samo jak u nieznanego.
+    pub fn wpuszcza(&self, w: &Powitanie, tor: Tor) -> bool {
+        self.stan().wpuszcza(w, tor)
+    }
+
     /// Powitanie przeszło sprawdzenie podpisów. Tu zapada decyzja, czy ta osoba jest nadal na liście i czy pokazała
     /// aktualny punkt, a gdy tak, połączenie od razu wchodzi do gry.
     pub fn przyjmij(self: &Arc<Self>, p: &Connection, w: Powitanie, tor: Tor, pokretlo: Arc<Pokretlo>) -> Option<Arc<Lacze>> {
         let mut stan = self.stan();
-        if stan.zamknieta || !pasuje(&stan.dom, &w.dom) || !pasuje(&stan.drzwi, &w.drzwi) || stan.tor(tor).lacza.contains_key(&w.polaczenie)
-        {
+        if !stan.wpuszcza(&w, tor) {
             return None;
         }
         let (dom, drzwi) = self.punkty(&mut stan, (&w.dom).into(), (&w.drzwi).into());

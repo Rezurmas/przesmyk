@@ -6,6 +6,7 @@ mod instalacja;
 mod okno;
 mod przejscie;
 mod system;
+mod upuszczanie;
 mod zegar;
 
 use std::{
@@ -236,7 +237,7 @@ fn blad(r: Result<()>, tekst: &str) -> Wynik {
 }
 
 /// Odpowiedź na coś, co skończyło się dopiero po kliknięciu, na przykład wybór folderu.
-fn oddaj(app: &AppHandle, w: Wynik) {
+pub(crate) fn oddaj(app: &AppHandle, w: Wynik) {
     if w.info.is_some() || w.blad.is_some() {
         let _ = app.emit_to(okno::GLOWNE, "wynik", w);
     }
