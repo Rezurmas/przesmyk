@@ -15,6 +15,7 @@ use crate::{
     kontekst::{Kontekst, TrescSprawy},
     paczki::pliki_pytania,
     pytania::Odeslanie,
+    rozmowy::ZAMKNIETA,
     skutek::Skutek,
     teksty,
 };
@@ -255,7 +256,12 @@ impl Kontekst<'_> {
                 Some(UOdbiorcy::Inny) | None => "dotarło, na razie bez odpowiedzi",
             }
             .into(),
-            StanPytania::Gotowe => "odpowiedź jest, ale właściciel tego komputera chce ją najpierw zobaczyć w oknie Przesmyku".into(),
+            StanPytania::Gotowe => match self.w.sprawa_o(TypSprawy::Odpowiedz, o.id, &p.nr)? {
+                None => "wynik już jest, przeczytaj go narzędziem przesmyk_listy",
+                Some(s) if o.czyta && s.dane.as_deref() == Some(ZAMKNIETA) => "odpowiedź już jest i sama obudzi tę rozmowę, gdy skończysz",
+                Some(_) => "odpowiedź jest, ale właściciel tego komputera chce ją najpierw zobaczyć w oknie Przesmyku",
+            }
+            .into(),
             StanPytania::Zalaczniki => "czeka na załączniki".into(),
             StanPytania::Czlowiek | StanPytania::Kolejka | StanPytania::Czyta => "zajmuje się nim właściciel tego komputera".into(),
             StanPytania::Rozmowa => "czeka na przeczytanie".into(),
@@ -277,9 +283,8 @@ impl Kontekst<'_> {
     }
 
     fn listy(&mut self, id: u64, sesja: &str, numer: Option<&str>) -> Result<()> {
-        let wszystkie = self.w.pytania_rozmowy(sesja)?;
         if let Some(n) = numer.map(str::trim).filter(|n| !n.is_empty()) {
-            return match znajdz(&wszystkie, n) {
+            return match znajdz(&self.w.pytania_rozmowy(sesja)?, n) {
                 None => {
                     self.odmow(id, format!("Ta rozmowa nie ma listu o numerze {}.", teksty::skroc(n, 40)));
                     Ok(())
@@ -292,15 +297,16 @@ impl Kontekst<'_> {
                 }
             };
         }
+        let otwarte = self.w.otwarte_rozmowy(sesja)?;
         let mut czeka = vec![];
-        for p in &wszystkie {
+        for p in &otwarte {
             if self.nieprzeczytane(p)? {
                 czeka.push(p.clone());
             }
         }
         if czeka.is_empty() {
             let mut t = String::from("Nic nowego nie czeka na tę rozmowę.");
-            for p in wszystkie.iter().filter(|p| p.stan != StanPytania::Koniec) {
+            for p in &otwarte {
                 write!(t, "\n- {} {}: {}", if p.kierunek == Kierunek::Do { "Twoje pytanie" } else { "Pytanie do Ciebie" }, teksty::numer(&p.nr), self.gdzie_jest(p)?)?;
             }
             self.powiedz(id, t);
@@ -473,9 +479,9 @@ impl Kontekst<'_> {
 
     fn stan_narzedzia(&mut self, id: u64, sesja: &str) -> Result<()> {
         let mut t = String::new();
-        for p in self.w.pytania_rozmowy(sesja)?.iter().filter(|p| p.stan != StanPytania::Koniec) {
+        for p in self.w.otwarte_rozmowy(sesja)? {
             let o = self.osoba(p.osoba)?;
-            writeln!(t, "- pytanie {} ({}): {}", teksty::numer(&p.nr), o.imie, self.gdzie_jest(p)?)?;
+            writeln!(t, "- pytanie {} ({}): {}", teksty::numer(&p.nr), o.imie, self.gdzie_jest(&p)?)?;
         }
         let mut cudzych = 0;
         for p in self.w.otwarte_paczki()? {

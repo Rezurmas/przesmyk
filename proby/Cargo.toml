@@ -5,17 +5,28 @@ version.workspace = true
 edition.workspace = true
 publish.workspace = true
 
+[features]
+# Program, który sam ginie w wybranym miejscu. Nigdy razem z budowaniem prawdziwego programu.
+granice = ["silnik/granice"]
+
+[[bin]]
+name = "proby"
+required-features = ["granice"]
+
 [dependencies]
 anyhow.workspace = true
+baza.workspace = true
 blake3.workspace = true
 calosc.workspace = true
 iroh-relay.workspace = true
 klod.workspace = true
+rand.workspace = true
 serde_json.workspace = true
 siec.workspace = true
 silnik.workspace = true
 spotkanie.workspace = true
 tokio.workspace = true
+tracing-subscriber.workspace = true
 wspolne.workspace = true
 
 [lints]

@@ -18,7 +18,7 @@ use crate::{
 };
 
 /// W danych sprawy: czeka na człowieka tylko dlatego, że rozmowa była zamknięta. Gdy wróci, sprawa znika sama.
-const ZAMKNIETA: &str = "zamknięta rozmowa";
+pub const ZAMKNIETA: &str = "zamknięta rozmowa";
 /// Tyle dzwonek z pytaniem czeka na koniec pracy Claude'a, i tyle samo mija do ponownego dzwonka.
 const CIERPLIWOSC_MS: i64 = MINUTA_MS;
 
@@ -26,7 +26,7 @@ impl Kontekst<'_> {
     /// Wszystko, co ta rozmowa ma do przeczytania.
     fn czeka_na(&self, sesja: &str) -> Result<Vec<Pytanie>> {
         let mut w = vec![];
-        for p in self.w.pytania_rozmowy(sesja)? {
+        for p in self.w.otwarte_rozmowy(sesja)? {
             if self.nieprzeczytane(&p)? {
                 w.push(p);
             }
@@ -48,7 +48,7 @@ impl Kontekst<'_> {
     }
 
     fn rozmowa_zamknieta(&mut self, sesja: &str) -> Result<()> {
-        for p in self.w.pytania_rozmowy(sesja)? {
+        for p in self.w.otwarte_rozmowy(sesja)? {
             match (p.kierunek, p.stan) {
                 (Kierunek::Do, StanPytania::Gotowe) => self.bez_rozmowy(&p)?,
                 (Kierunek::Od, StanPytania::Rozmowa) => self.na_karte(&p, "Rozmowa zamknęła się, zanim Claude to przeczytał.")?,
@@ -78,7 +78,7 @@ impl Kontekst<'_> {
 
     /// Rozmowa znów jest otwarta, więc sama odczyta to, co odłożyliśmy pod jej nieobecność.
     fn rozmowa_wrocila(&mut self, sesja: &str) -> Result<()> {
-        for p in self.w.pytania_rozmowy(sesja)?.iter().filter(|p| p.kierunek == Kierunek::Do && p.stan == StanPytania::Gotowe) {
+        for p in self.w.otwarte_rozmowy(sesja)?.iter().filter(|p| p.kierunek == Kierunek::Do && p.stan == StanPytania::Gotowe) {
             if let Some(s) = self.w.sprawa_o(TypSprawy::Odpowiedz, p.osoba, &p.nr)?
                 && s.dane.as_deref() == Some(ZAMKNIETA)
                 && self.osoba(p.osoba)?.czyta

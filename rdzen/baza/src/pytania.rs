@@ -158,6 +158,14 @@ impl Widok<'_> {
         Ok(z.query_map([sesja], z_wiersza)?.collect::<rusqlite::Result<_>>()?)
     }
 
+    /// To samo bez zakończonych. Potrzebne przy każdym ruchu rozmowy, a jej historia bywa długa.
+    pub fn otwarte_rozmowy(&self, sesja: &str) -> Result<Vec<Pytanie>> {
+        let mut z = self.prepare_cached(&format!(
+            "SELECT {POLA} FROM pytania WHERE sesja = ?1 AND stan <> 'koniec' ORDER BY osoba, kierunek, kolejny"
+        ))?;
+        Ok(z.query_map([sesja], z_wiersza)?.collect::<rusqlite::Result<_>>()?)
+    }
+
     /// Zmienia stan i sprzątając po sobie kasuje sprawy o tym pytaniu. Nową sprawę dodaje ten, kto zmienia stan.
     pub fn stan_pytania(&self, id: i64, stan: StanPytania, teraz: i64) -> Result<()> {
         self.prepare_cached("UPDATE pytania SET stan = ?2, zmiana = ?3 WHERE id = ?1")?.execute(params![id, stan, teraz])?;
@@ -213,7 +221,7 @@ impl Widok<'_> {
         let (ile, bajty): (i64, i64) = self
             .prepare_cached(
                 "SELECT count(*), coalesce(sum(length(CAST(tekst AS BLOB)) + coalesce(length(CAST(odpowiedz AS BLOB)), 0)), 0) FROM pytania
-                 WHERE osoba = ?1 AND ((kierunek = 0 AND stan NOT IN ('koniec', 'oddane')) OR (kierunek = 1 AND stan = 'gotowe'))",
+                 WHERE osoba = ?1 AND stan <> 'koniec' AND ((kierunek = 0 AND stan <> 'oddane') OR (kierunek = 1 AND stan = 'gotowe'))",
             )?
             .query_row([osoba], |r| Ok((r.get(0)?, r.get(1)?)))?;
         Ok((ile.max(0) as u64, bajty.max(0) as u64))

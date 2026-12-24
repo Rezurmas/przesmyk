@@ -7,7 +7,7 @@ publish.workspace = true
 
 [features]
 # Pozwala zabić program tuż przed zapisem albo tuż po nim. Tylko do prób.
-granice = []
+granice = ["dep:windows-sys"]
 
 [dependencies]
 anyhow.workspace = true
@@ -19,6 +19,8 @@ serde_json.workspace = true
 tokio.workspace = true
 tracing.workspace = true
 wspolne.workspace = true
+
+windows-sys = { workspace = true, optional = true, features = ["Win32_Foundation", "Win32_System_Threading"] }
 
 [lints]
 workspace = true

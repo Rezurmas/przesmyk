@@ -169,10 +169,10 @@ impl Odbior {
             paczka,
         };
         let wersja = o.wczytaj().map_err(blad)?;
-        if let Some(v) = &wersja {
-            if let Some(gdzie) = koniec::wznow(&o, v).map_err(blad)? {
-                return Ok((Self { stan: tokio::sync::Mutex::new(Stan { skonczona: true, ..Stan::default() }), ..o }, Some(gdzie)));
-            }
+        if let Some(v) = &wersja
+            && let Some(gdzie) = koniec::wznow(&o, v).map_err(blad)?
+        {
+            return Ok((Self { stan: tokio::sync::Mutex::new(Stan { skonczona: true, ..Stan::default() }), ..o }, Some(gdzie)));
         }
         let ile = wersja.as_ref().map_or_else(|| szacunek(&o.paczka), |v| v.brakuje_na_dysku());
         let r = o.w.miejsce.zarezerwuj(&o.cel, ile, None)?;

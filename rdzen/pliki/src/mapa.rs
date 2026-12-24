@@ -51,9 +51,9 @@ impl Mapa {
             m.plik = Some(plik);
             return Ok(m);
         }
-        for w in b[32..].chunks_exact(WPIS) {
+        for w in b[32..].as_chunks::<WPIS>().0 {
             let (Ok(i), Ok(s)) = (w[..4].try_into().map(u32::from_le_bytes), Suma::try_from(&w[4..36])) else { break };
-            if wpis(wersja, i, &s) != w || i >= kawalkow {
+            if wpis(wersja, i, &s) != *w || i >= kawalkow {
                 break;
             }
             m.zapamietaj(i, s);

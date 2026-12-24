@@ -12,6 +12,10 @@ pub enum Granica {
 #[inline(always)]
 pub fn granica(_: Granica) {}
 
+/// Kod, z którym proces ginie w wybranym miejscu. Po nim próba poznaje, że to nie zwykła awaria.
+#[cfg(feature = "granice")]
+pub const KOD_SMIERCI: u32 = 77;
+
 /// `PRZESMYK_PADNIJ=przed:17` zabija proces przy siedemnastym przejściu przez to miejsce, bez sprzątania.
 #[cfg(feature = "granice")]
 pub fn granica(g: Granica) {
@@ -34,6 +38,11 @@ pub fn granica(g: Granica) {
         && g == nazwa
         && ILE.fetch_add(1, Ordering::Relaxed) + 1 == *n
     {
-        std::process::abort();
+        // Jak z Menedżera zadań. `abort` zostawiałby po każdej próbie raport o błędzie w Windows.
+        // SAFETY: uchwyt własnego procesu jest zawsze ważny.
+        unsafe {
+            use windows_sys::Win32::System::Threading::{GetCurrentProcess, TerminateProcess};
+            TerminateProcess(GetCurrentProcess(), KOD_SMIERCI);
+        }
     }
 }

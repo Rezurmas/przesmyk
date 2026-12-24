@@ -6,9 +6,9 @@ Każdy warunek przyjęcia ma tu jeden wiersz. **Tak** znaczy: jest polecenie, kt
 
 | Warunek | Sprawdzone | Czym i z jakim wynikiem |
 |---|---|---|
-| 10 000 listów z zabijaniem programu w losowych chwilach i na granicach zapisu: żaden nie ginie, nie podwaja się i nie trafia źle | nie | |
+| 10 000 listów z zabijaniem programu w losowych chwilach i na granicach zapisu: żaden nie ginie, nie podwaja się i nie trafia źle | tak | `cargo build -p przesmyk-mcp`, potem `cargo run -p proby --features granice -- 10000`: dwa pełne przebiegi, razem 20 404 listy i 676 nagłych śmierci programów (270 w losowej chwili, 137 tuż przed zapisem, 133 tuż po nim, 136 tuż po potwierdzeniu). Obie bazy mają każdy list raz, a każda odpowiedź trafiła do rozmowy, która pytała. Program celowo zepsuty tak, żeby potwierdzał przed zapisem, tej próby nie przechodzi |
 | 1000 jednoczesnych startów: zawsze to samo jedno połączenie po obu stronach | częściowo | `cargo test -p siec jednoczesny`: 1000 razy sama reguła w pamięci, 30 z 30 na prawdziwych połączeniach w obrębie jednego komputera |
-| Najwyżej 20 ms własnej pracy na list, razem z zapisem na dysk | nie | |
+| Najwyżej 20 ms własnej pracy na list, razem z zapisem na dysk | tak | Ta sama próba: pytanie i odpowiedź, czyli dwa listy z zapisami po obu stronach, zajmują razem 5 ms, a 95 na 100 mieści się w 12 ms. Historia 20 000 pytań tego nie zmienia (`cargo test -p baza dluga_historia`) |
 | Odmowa zapory jest wyjaśniona w oknie | nie | |
 | Parowanie: te same słowa po obu stronach, podsłuch w środku widać | tak | `cargo test -p spotkanie`: 19 z 19, prawdziwe połączenia przez przekaźnik na jednym komputerze. Listy słów są ostateczne i pilnuje ich `cargo test -p wspolne wzorzec` |
 | Obcy nie poznaje adresu IP | tak | `cargo test -p siec drzwi_nie_zdradzaja_adresu` i `cargo test -p spotkanie wizytowka_bez_adresu_ip`, na jednym komputerze |
@@ -61,7 +61,7 @@ To jeszcze nie są warunki przyjęcia, tylko próby pojedynczych części, 24.12
 | Część | Wynik | Czego w tych próbach nie ma |
 |---|---|---|
 | Serce programu (`silnik`) | 58 z 58 | prawdziwej sieci, plików i Claude'a: są udawane |
-| Zapis na dysku (`baza`) | 10 z 10 | zabijania programu w losowych chwilach |
+| Zapis na dysku (`baza`) | 11 z 11 | zabijania programu w losowych chwilach. To sprawdza paczka `proby` |
 | Łączenie (`siec`) | 55 z 55 | prawdziwych routerów, kart sieciowych, uśpienia i wielu godzin pracy |
 | Przesyłanie plików (`pliki`) | 56 z 56 | prawdziwej sieci: łącze jest udawane. Z prawdziwą siecią sprawdza to `przesylka` w paczce `proby` |
 | Pierwsze spotkanie (`spotkanie`) | 19 z 19 | dwóch prawdziwych domów. Trzy publiczne serwery wizytówek przyjęły i oddały próbną (`--ignored`) |
@@ -71,6 +71,5 @@ To jeszcze nie są warunki przyjęcia, tylko próby pojedynczych części, 24.12
 ## Czego jeszcze nie ma
 
 - Instalatora i aktualizacji.
-- Próby z 10 000 listów i zabijaniem programu (`proby/src/main.rs`).
 - Rozpoznawania VPN-u i internetu z telefonu, z podpowiedzią, co zrobić.
 - Okna otwieranego przy zegarze i upuszczania plików na okno.

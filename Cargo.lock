@@ -4151,15 +4151,18 @@ name = "proby"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "baza",
  "blake3",
  "calosc",
  "iroh-relay",
  "klod",
+ "rand 0.9.5",
  "serde_json",
  "siec",
  "silnik",
  "spotkanie",
  "tokio",
+ "tracing-subscriber",
  "wspolne",
 ]
 
@@ -5078,6 +5081,7 @@ dependencies = [
  "serde_json",
  "tokio",
  "tracing",
+ "windows-sys 0.61.2",
  "wspolne",
 ]
 

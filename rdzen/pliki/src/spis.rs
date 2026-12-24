@@ -293,7 +293,7 @@ pub mod testy {
         let wpisy: Vec<_> = rozmiary.iter().map(|b| wpis(0, "a", Some(*b))).collect();
         for kawalek in 1..=60 {
             let u = Uklad::nowy(&wpisy, kawalek).unwrap();
-            let mut widziane = vec![0u32; 48];
+            let mut widziane = [0u32; 48];
             let mut suma = 0;
             for i in 0..u.kawalkow() {
                 let c: Vec<_> = u.czesci(i).collect();

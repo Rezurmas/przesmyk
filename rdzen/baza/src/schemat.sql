@@ -82,6 +82,8 @@ CREATE TABLE pytania (
 );
 CREATE INDEX pytania_stan ON pytania (kierunek, stan);
 CREATE INDEX pytania_sesja ON pytania (sesja, stan);
+-- Historia rośnie latami, a przy każdym liście potrzebne jest tylko to, co jeszcze trwa
+CREATE INDEX pytania_otwarte ON pytania (osoba, kierunek, stan) WHERE stan <> 'koniec';
 
 CREATE TABLE paczki (
   nr         BLOB PRIMARY KEY,

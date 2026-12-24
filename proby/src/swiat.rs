@@ -37,15 +37,16 @@ pub fn claude() -> PathBuf {
 
 /// Program wtyczki, zbudowany obok prób.
 fn mcp() -> PathBuf {
-    let p = std::env::current_exe().unwrap().ancestors().nth(2).unwrap().join("przesmyk-mcp.exe");
-    assert!(p.is_file(), "najpierw: cargo build -p przesmyk-mcp");
-    p
+    let ja = std::env::current_exe().unwrap();
+    let mut obok = ja.ancestors().skip(1).take(2).map(|f| f.join("przesmyk-mcp.exe"));
+    obok.find(|p| p.is_file()).expect("najpierw: cargo build -p przesmyk-mcp")
 }
 
 pub struct Swiat {
     przekaznik: Server,
     przekazniki: Przekazniki,
     katalog: KatalogPamiec,
+    pub adres_przekaznika: String,
     pub folder: PathBuf,
 }
 
@@ -74,10 +75,11 @@ impl Swiat {
         let mut c = ServerConfig::default();
         c.relay = Some(RelayConfig::new((Ipv4Addr::LOCALHOST, 0)));
         let s = Server::spawn(c).await.unwrap();
-        let adres = format!("http://{}", s.http_addr().unwrap()).parse().unwrap();
+        let adres = format!("http://{}", s.http_addr().unwrap());
         let folder = std::env::temp_dir().join(format!("przesmyk-calosc-{}", Nr::losowy()));
         std::fs::create_dir_all(&folder).unwrap();
-        Self { przekaznik: s, przekazniki: Przekazniki::tylko([adres]), katalog: KatalogPamiec::default(), folder }
+        let przekazniki = Przekazniki::tylko([adres.parse().unwrap()]);
+        Self { przekaznik: s, przekazniki, katalog: KatalogPamiec::default(), adres_przekaznika: adres, folder }
     }
 
     /// Ile bajtów dotąd wpadło do przekaźnika.

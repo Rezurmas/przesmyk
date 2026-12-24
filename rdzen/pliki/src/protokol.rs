@@ -130,7 +130,7 @@ impl OdOdbiorcy {
             6 => Self::Pracuje,
             7 => {
                 let b = blok(r, MAX_BRAKOW * 4).await?;
-                Self::Braki(b.chunks_exact(4).filter_map(|c| c.try_into().ok()).map(u32::from_le_bytes).collect())
+                Self::Braki(b.as_chunks().0.iter().copied().map(u32::from_le_bytes).collect())
             }
             _ => return Err(zle()),
         })

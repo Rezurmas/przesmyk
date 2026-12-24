@@ -1005,9 +1005,11 @@ async fn po_restarcie_nic_nie_znika() {
     s.wynik(s.uzyj("a", zapytaj("Bartek", "drugie"))).await;
     s.odpowiada(OLA, na, "odpowiedź sprzed restartu").await;
     s.zadzwonil("a", 1).await;
+    assert!(s.uzyj_teraz("a", Co::Stan).await.contains("przeczytaj go narzędziem przesmyk_listy"));
     let mut s = s.restart().await;
     // Rozmowy jeszcze nie widać, więc odpowiedź czeka na człowieka, a gdy rozmowa się odezwie, wraca do niej
     s.sprawa(TypSprawy::Odpowiedz).await;
+    assert!(s.uzyj_teraz("a", Co::Stan).await.contains("sama obudzi tę rozmowę, gdy skończysz"));
     s.rozmowa("a", r"C:\projekty\sklep", ZdarzenieRozmowy::Spokoj, false).await;
     s.az("sprawa znika", |s| s.czeka.is_empty()).await;
     s.zadzwonil("a", 1).await;

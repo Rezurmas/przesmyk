@@ -200,6 +200,29 @@ fn skrzynka_liczy_bajty_a_nie_litery() {
 }
 
 #[test]
+fn dluga_historia_nie_zwalnia_nowych_listow() {
+    let mut b = Baza::w_pamieci().unwrap();
+    let id = osoba(&b, Klucz::losowy(), "Ola");
+    b.zapisz(|w| {
+        for i in 0..20_000 {
+            let k = if i % 2 == 0 { Kierunek::Od } else { Kierunek::Do };
+            w.dodaj_pytanie(&Pytanie { sesja: Some(format!("s{}", i % 100)), ..pytanie(id, k, StanPytania::Koniec) })?;
+        }
+        w.dodaj_pytanie(&Pytanie { sesja: Some("s7".into()), ..pytanie(id, Kierunek::Od, StanPytania::Rozmowa) })
+    })
+    .unwrap();
+    let w = b.widok();
+    let start = std::time::Instant::now();
+    for _ in 0..100 {
+        assert_eq!(w.skrzynka(id).unwrap().0, 1);
+        assert_eq!(w.otwarte_rozmowy("s7").unwrap().len(), 1);
+    }
+    let trwalo = start.elapsed();
+    assert!(trwalo < std::time::Duration::from_millis(300), "sto razy trwa {trwalo:?}");
+    assert_eq!(w.pytania_rozmowy("s7").unwrap().len(), 201);
+}
+
+#[test]
 fn historia_znika_a_otwarte_zostaje() {
     let b = Baza::w_pamieci().unwrap();
     let w = b.widok();

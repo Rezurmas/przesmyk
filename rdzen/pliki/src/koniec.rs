@@ -172,12 +172,13 @@ fn przenies_wszystko(o: &Odbior, v: &Wersja, plan: HashMap<String, String>) -> i
         dopisz(&linie.map(|(z, na, _)| Linia { z: z.to_string(), na: na.clone(), koniec: false }).collect::<Vec<_>>())?;
         for (z, mut na, juz) in nazwy_partii {
             let koniec = Instant::now() + PRZENOSZENIE;
-            while !juz {
+            let mut czeka = !juz;
+            while czeka {
                 if o.porzucony.is_cancelled() {
                     return Ok(None);
                 }
                 match przenies(&v.katalog.join(z), &o.cel.join(&na), Duration::from_secs(1)) {
-                    Ok(()) => break,
+                    Ok(()) => czeka = false,
                     // Ktoś zajął tę nazwę ułamek sekundy temu
                     Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
                         na = wolna(&o.cel, z, 2, &mut zajete, &o.nr);

@@ -25,6 +25,9 @@ mod teksty;
 mod testy;
 mod watek;
 
+#[cfg(feature = "granice")]
+pub use granice::KOD_SMIERCI;
+
 use std::{path::PathBuf, sync::Arc, time::Duration};
 
 use anyhow::Result;

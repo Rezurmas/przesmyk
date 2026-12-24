@@ -241,12 +241,12 @@ impl Pliki for Przesylki {
 /// Kasuje folder stanu, a przedtem niedokończone dane, na które wskazuje.
 fn usun_stan(f: &Path, nr: &Nr) {
     let stan = fs::read(f.join("stan.json")).ok().and_then(|b| serde_json::from_slice::<ZapisStanu>(&b).ok());
-    if let Some(s) = stan {
-        if let Err(e) = usun_dane(&folder_danych(Path::new(&s.cel), nr), nr) {
-            // Stan zostaje, więc następny start spróbuje jeszcze raz
-            tracing::warn!(nr = %nr.krotko(), kod = e.raw_os_error(), "resztki paczki zostają do następnego startu");
-            return;
-        }
+    if let Some(s) = stan
+        && let Err(e) = usun_dane(&folder_danych(Path::new(&s.cel), nr), nr)
+    {
+        // Stan zostaje, więc następny start spróbuje jeszcze raz
+        tracing::warn!(nr = %nr.krotko(), kod = e.raw_os_error(), "resztki paczki zostają do następnego startu");
+        return;
     }
     match fs::remove_dir_all(f) {
         Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
