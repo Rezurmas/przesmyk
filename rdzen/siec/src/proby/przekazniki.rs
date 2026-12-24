@@ -1,4 +1,4 @@
-use std::time::Duration;
+use std::{sync::atomic::Ordering::Relaxed, time::Duration};
 
 use iroh::Watcher;
 use wspolne::styki::ZdarzenieSieci;
@@ -27,12 +27,12 @@ async fn oboje_przenosza_sie_do_najblizszego_a_potem_od_milczacego() {
     let (ga, gb) = bez_drogi_wprost();
     let mut a = strona(&ta, ga, &urle, czasy.clone()).await;
     let b = strona(&tb, gb, &urle, czasy).await;
-    assert_eq!(a.wezel.przekaznik().url, daleki.url, "zaczynamy od pierwszego na liście");
     a.siec.osoby(vec![znajomy(&tb, Some(&daleki.url))]).await;
     b.siec.osoby(vec![znajomy(&ta, Some(&daleki.url))]).await;
     let oboje_przy =
         |url: &iroh::RelayUrl| [&a, &b].iter().all(|x| x.wezel.przekaznik().url == *url && domy(x) == [url.clone(), url.clone()]);
     az(S(15), "oboje przy bliskim, na obu punktach", || oboje_przy(&bliski.url)).await;
+    assert_eq!(a.wezel.zmiany.przekaznik.load(Relaxed), 1, "zaczęliśmy od pierwszego na liście i przenieśliśmy się raz");
     az(S(15), "połączenie", || a.osoba(b.ja).is_some_and(|o| o.polaczona()) && b.osoba(a.ja).is_some_and(|o| o.polaczona())).await;
     // Połączenia, które powstały przy dalekim, też się przenoszą, jedno po drugim.
     let droga = |tor| a.osoba(b.ja).and_then(|o| o.glowne(tor)).and_then(|l| l.przekaznik());

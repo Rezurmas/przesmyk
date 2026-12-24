@@ -279,11 +279,13 @@ impl Wezel {
         let klucz = ich.sprawdz(tor, Klucz(*p.remote_id().as_bytes()), teraz_ms()).ok()?;
         let nasze = self.powitanie(ich.polaczenie, ich.proba);
         let osoba = self.osoba(&klucz)?;
-        let l = osoba.przyjmij(p, ich, tor, pokretlo)?;
-        if powitanie::odpowiedz(odpowiedz, &nasze, self.czasy.powitanie).await.is_err() {
-            osoba.padlo(&l);
+        if !osoba.wpuszcza(&ich, tor) {
             return None;
         }
+        // Najpierw odpowiedź, potem listy. Dzwoniący daje mało miejsca, dopóki jej nie dostanie, a czekające listy
+        // zajęłyby je całe i obie strony czekałyby na siebie.
+        powitanie::odpowiedz(odpowiedz, &nasze, self.czasy.powitanie).await.ok()?;
+        osoba.przyjmij(p, ich, tor, pokretlo)?;
         Some(())
     }
 
