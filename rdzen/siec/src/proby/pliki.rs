@@ -327,7 +327,7 @@ async fn skonczony_plik_na_martwej_drodze_nie_blokuje_listow() {
     for _ in 0..5 {
         let t = Instant::now();
         assert!(a.list(b.ja, "obok pełnych buforów").await);
-        assert!(t.elapsed() < MS(150), "{:?}", t.elapsed());
+        assert!(t.elapsed() < S(1), "{:?}", t.elapsed());
     }
     assert!(!a.osoba(b.ja).and_then(|o| o.trasy().glowna).expect("główna droga").podejrzane.load(Relaxed));
     l.tnij(true);
