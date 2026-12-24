@@ -234,6 +234,14 @@
 
   // Pasek okna stoi, wymienia się tylko środek: dalej wjeżdża z prawej, wstecz z lewej
   const KOLEJ = { wtyczka: -1, glowny: 0, puka: 1, osoba: 1, czeka: 1, ustawienia: 1, sprawa: 2, parowanie: 2, usun: 2, stop: 3, imie: 3, tryb: 4 };
+  function pokazSprawe(id, odpisz = false) {
+    if (!S.czeka.some((s) => s.id === id)) return;
+    if (sprawa !== id) odpisuje = null;
+    sprawa = id;
+    idz('sprawa');
+    if (odpisz && odpisuje === null) AKC.odpisz();
+  }
+
   function idz(n) {
     const stara = tresc(), kier = Math.sign((KOLEJ[n] ?? 0) - (KOLEJ[w] ?? 0));
     zwinMenu(false); w = n; naPewno = false;
@@ -337,7 +345,7 @@
     wtyczka: () => { if (S.wtyczka === 'jest') { zwinMenu(true); rob('odlacz_wtyczke'); } else if (!S.laczenie) idz('wtyczka'); }, dodaj: () => rob('dodaj_wtyczke'), szukaj: () => rob('szukaj_claude'),
     ukryj: () => zlec('ukryj_okno'), uwaga: () => { uwaga = ''; rysuj(); }, klopot: (b) => rob('klopot', { id: b.dataset.id }),
     kopiuj: async () => { const x = await zlec('kopiuj_kod'); if (x.blad) { wynik(x); return; } skopiowany = true; rysuj(); clearTimeout(czasKopii); czasKopii = setTimeout(() => { skopiowany = false; rysuj(); }, 1800); },
-    start: () => idz('glowny'), osoba: (b) => { osoba = +b.dataset.id; idz('osoba'); }, czeka: () => idz('czeka'), sprawa: (b) => { sprawa = +b.dataset.id; idz('sprawa'); },
+    start: () => idz('glowny'), osoba: (b) => { osoba = +b.dataset.id; idz('osoba'); }, czeka: () => idz('czeka'), sprawa: (b) => pokazSprawe(+b.dataset.id),
     podp: (b) => { wpis = b.dataset.t; const i = el.querySelector('#oKod'); i.value = wpis; i.focus(); podpowiedz(); },
     przerwij: () => rob('przerwij_laczenie'), zapukaj: () => rob('zapukaj_jeszcze_raz'), tosamo: () => rob('zgadza'), inne: () => rob('rozni_sie'),
     popraw: async () => { wpis = S.laczenie.kod; await rob('przerwij_laczenie'); podpowiedz(); const i = el.querySelector('#oKod'); if (i) { i.focus(); i.select(); } },
@@ -375,7 +383,7 @@
   (async () => {
     await listen('stan', (e) => przyszedl(e.payload));
     await listen('wynik', (e) => wynik(e.payload));
-    await listen('pokaz', (e) => { const p = e.payload; if (p.sprawa == null || S.laczenie) return; sprawa = p.sprawa; if (!ta()) return; idz('sprawa'); if (p.odpisz) AKC.odpisz(); });
+    await listen('pokaz', (e) => { const p = e.payload; if (S && !S.laczenie) pokazSprawe(p.sprawa, p.odpisz); });
     przyszedl(await invoke('stan'));
   })();
 })();

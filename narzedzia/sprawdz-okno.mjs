@@ -94,6 +94,20 @@ async function obejrzyj([nazwa, zmiana, ...kroki]) {
 }
 const kolej = EKRANY.slice(); await Promise.all(Array.from({ length: 6 }, async () => { while (kolej.length) await obejrzyj(kolej.shift()); }));
 
+// Zmiana sprawy nie może przenieść zaczętej odpowiedzi do innej osoby.
+{
+  const druga = sprawa(10, 'pytanie', 'Kiedy wysyłka?', { osoba: OLA.id, imie: 'Ola', kod: OLA.kod });
+  const c = await karta();
+  await c.k('Page.addScriptToEvaluateOnNewDocument', { source: UDAWANY({ ...BAZA, czeka: [SPRAWY[0], druga] }) });
+  await c.k('Page.navigate', { url: `http://127.0.0.1:${serwer.address().port}/` });
+  for (let i = 0; i < 100 && !(await c.js("return !!document.querySelector('.tresc')").catch(() => false)); i++) await spij(20);
+  await c.js('__zd.pokaz({payload:{sprawa:1,odpisz:true}})');
+  await c.js(pisz('oOdp', 'Tylko do pierwszej sprawy'));
+  await c.js('__zd.pokaz({payload:{sprawa:10,odpisz:false}})');
+  if (await c.js("return !!document.querySelector('.tresc:not(.schodzi) #oOdp')")) { klopoty++; console.log('  odpowiedź przeszła do drugiej sprawy'); }
+  if (!await c.js("return document.querySelector('.tresc:not(.schodzi)').textContent.includes('Kiedy wysyłka?')")) { klopoty++; console.log('  nie widać drugiej sprawy'); }
+}
+
 // Stan starszy niż pokazany jest pomijany, a nowszy nie rusza kursora w polu, w którym ktoś właśnie pisze
 { const c = await karta(); await c.k('Page.addScriptToEvaluateOnNewDocument', { source: UDAWANY(BAZA) }); await c.k('Page.navigate', { url: `http://127.0.0.1:${serwer.address().port}/` }); await spij(400);
   const r = await c.js(`const kod=()=>document.querySelector('.kod').textContent,i=document.getElementById('oKod');i.focus();i.value='nocna w';i.dispatchEvent(new Event('input',{bubbles:true}));i.setSelectionRange(2,2);
