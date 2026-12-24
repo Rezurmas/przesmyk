@@ -29,7 +29,8 @@ export async function otworz() {
       const js = async (a) => { const r = await k('Runtime.evaluate', { expression: `(async()=>{${a}})()`, awaitPromise: true, returnByValue: true }); if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description); return r.result.value; };
       await k('Runtime.enable'); await k('Log.enable'); await k('Page.enable'); await k('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: spokojnie ? 'reduce' : 'no-preference' }] });
       await k('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: dpr, mobile: false }); if (przed) await k('Page.addScriptToEvaluateOnNewDocument', { source: przed });
-      return { k, js, bledy, async idz(strona) { const gotowe = new Promise((ok) => { const s = ws.onmessage; ws.onmessage = (e) => { s(e); if (JSON.parse(e.data).method === 'Page.loadEventFired') { ws.onmessage = s; ok(); } }; }); await k('Page.navigate', { url: strona }); await gotowe; await js('await document.fonts.ready'); }, async zdjecie() { return (await k('Page.captureScreenshot', { format: 'png' })).data; } };
+      // Kto otwiera wiele kart, niech zamyka zużyte. Każda to osobny proces, a trzydzieści zajmuje kilka gigabajtów.
+      return { k, js, bledy, zamknij() { k('Page.close'); }, async idz(strona) { const gotowe = new Promise((ok) => { const s = ws.onmessage; ws.onmessage = (e) => { s(e); if (JSON.parse(e.data).method === 'Page.loadEventFired') { ws.onmessage = s; ok(); } }; }); await k('Page.navigate', { url: strona }); await gotowe; await js('await document.fonts.ready'); }, async zdjecie() { return (await k('Page.captureScreenshot', { format: 'png' })).data; } };
     },
   };
 }

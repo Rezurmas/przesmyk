@@ -91,6 +91,7 @@ async function obejrzyj([nazwa, zmiana, ...kroki]) {
       if (OBRAZKI) { const o = await c.k('Page.captureScreenshot', { format: 'png' }); zdjecia.push([nazwa, wys, o.data]); }
     } catch (e) { klopoty++; console.log(`  ${nazwa} ${wys}: ${e.message}`); }
   }
+  c.k('Page.close'); // każda karta to osobny proces, a czterdzieści zajmuje kilka gigabajtów
 }
 const kolej = EKRANY.slice(); await Promise.all(Array.from({ length: 6 }, async () => { while (kolej.length) await obejrzyj(kolej.shift()); }));
 

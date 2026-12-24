@@ -850,6 +850,7 @@ async fn zamknieta_rozmowa_nie_zaslania_otwartej() {
     assert_eq!(x.rozmowa.as_deref(), Some("b"), "brak otwartej rozmowy zastępczej");
     assert!(s.zrob(Polecenie::Tak { sprawa: x.id }).await.blad.is_none());
     assert!(s.uzyj_teraz("b", listy()).await.contains("Czy sklep jest otwarty?"));
+    s.az("pierwsza załatwiona", |s| s.czeka.is_empty()).await;
     s.zrob(Polecenie::Dokad { dokad: Dokad::Ja }).await;
     s.pyta(OLA, "A jutro?").await;
     let x = s.sprawa(TypSprawy::Pytanie).await;

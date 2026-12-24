@@ -43,7 +43,7 @@ async function scena([nazwa, zdarzenia, chwile, o = {}]) {
   if (!o.sama) await c.js("await __dalej(300);__z.ruch({payload:{co:'schowaj'}});__z.ruch({payload:{co:'domknij'}})"); await c.js('await __dalej(14000)');
   const [koniec, klatek, kartka] = await c.js("const o=__w.filter((x)=>x[0]==='pasek').at(-1);const k=__w.filter((x)=>x[0]==='kartka').at(-1);return [o&&o[1].strona,__klatek(),k?k[1].poloz||!!k[1].karta:false]");
   if (koniec !== null) zle(`${nazwa}: okno zostało na ekranie`); if (klatek) zle(`${nazwa}: rysuje w spoczynku`); if (kartka) zle(`${nazwa}: klikalna karta została na ekranie`);
-  for (const b of c.bledy) zle(`${nazwa}: ${b}`);
+  for (const b of c.bledy) zle(`${nazwa}: ${b}`); c.zamknij();
 }
 const kolej = SCENY.slice(); await Promise.all(Array.from({ length: 5 }, async () => { while (kolej.length) { const s = kolej.shift(); try { await scena(s); } catch (e) { zle(`${s[0]}: ${e.message}`); } } }));
 
