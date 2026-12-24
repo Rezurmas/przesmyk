@@ -1,4 +1,4 @@
-// Robi wszystkie ikony programu z jednego rysunku `program/ui/ikona.js`. Uruchamiać tylko po zmianie rysunku.
+// Robi wszystkie ikony programu i obrazki instalatora z jednego rysunku `program/ui/ikona.js`. Uruchamiać tylko po zmianie rysunku.
 // Każdy rozmiar jest rysowany osobno, a nie zmniejszany z dużego, więc mała ikona zostaje ostra.
 import { spawn } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
@@ -29,4 +29,13 @@ let gdzie = glowa.length; obrazy.forEach((o, i) => { const b = 6 + 16 * i, px = 
 writeFileSync(new URL('icon.ico', DO), Buffer.concat([glowa, ...obrazy]));
 for (const px of [32, 40, 48, 64]) writeFileSync(new URL(`okno-${px}.png`, DO), obrazy[ROZMIARY.indexOf(px)]);
 for (const px of [16, 20, 24, 32]) { writeFileSync(new URL(`zegar-${px}.png`, DO), obrazy[ROZMIARY.indexOf(px)]); writeFileSync(new URL(`zegar-${px}-czeka.png`, DO), await obraz(px, true)); }
-edge.kill(); console.log('Gotowe:', ROZMIARY.join(', ')); process.exit(0);
+// Obrazki instalatora: mały w rogu każdej strony i wysoki obok ostatniej. Wymiary dla ekranu powiększonego do 250%.
+const INSTALATOR = new URL('../instalator/', import.meta.url), CZCIONKA = readFileSync(new URL('../program/ui/brygada-1918-latin.woff2', import.meta.url)).toString('base64');
+writeFileSync(new URL('ikona.png', INSTALATOR), await obraz(159, false));
+const [W, H] = [534, 1022];
+await k('Emulation.setDeviceMetricsOverride', { width: W, height: H, deviceScaleFactor: 1, mobile: false });
+await k('Runtime.evaluate', { awaitPromise: true, expression: `(async()=>{const f=new FontFace('Brygada',"url(data:font/woff2;base64,${CZCIONKA})",{weight:'400 700'});document.fonts.add(await f.load());
+  document.body.innerHTML='<div style="width:${W}px;height:${H}px;background:#F7F5EF;display:grid;justify-items:center;align-content:center;gap:44px"><div></div><b style="font:600 82px Brygada;color:#302D29">Przesmyk</b></div>';
+  Ikona.wstaw(document.body.firstChild.firstChild,300);await new Promise((o)=>requestAnimationFrame(()=>requestAnimationFrame(o)))})()` });
+writeFileSync(new URL('bok.png', INSTALATOR), Buffer.from((await k('Page.captureScreenshot', { format: 'png', clip: { x: 0, y: 0, width: W, height: H, scale: 1 } })).data, 'base64'));
+edge.kill(); console.log('Gotowe:', ROZMIARY.join(', '), 'i dwa obrazki instalatora'); process.exit(0);

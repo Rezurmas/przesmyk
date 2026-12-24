@@ -1,0 +1,85 @@
+# Składa instalator na czystym Windowsie i sprawdza go: instalacja, aktualizacja, odinstalowanie, także na zwykłym koncie.
+# Gotowego instalatora nigdzie nie zostawia, bo pobrałby go każdy, kto ma konto na GitHubie. Wydanie to osobna decyzja.
+name: Instalator
+
+on:
+  push:
+    branches: [main, instalator]
+    paths: ['instalator/**', 'program/**', 'mcp/**', 'rdzen/**', 'narzedzia/*program*', 'narzedzia/licencje.mjs', 'Cargo.*', '.github/workflows/instalator.yml']
+  workflow_dispatch:
+
+permissions: {}
+
+# Nowsza zmiana przerywa sprawdzanie starszej
+concurrency:
+  group: instalator-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  instalator:
+    name: Złóż i sprawdź
+    runs-on: windows-2025 # ma już Rust, Node i Inno Setup 6.7
+    timeout-minutes: 75
+    permissions:
+      contents: read # pobranie plików z repozytorium
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Pobierz pliki
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      # Błąd w skrypcie instalatora wychodzi tutaj, a nie po kwadransie budowania programu
+      - name: Złóż instalator z pustych plików
+        run: ./instalator/zbuduj.ps1 -Atrapy
+        timeout-minutes: 5
+
+      - name: Przywróć zbudowane biblioteki
+        id: biblioteki
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            target/release
+          key: wydanie-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'instalator/zbuduj.ps1') }}
+
+      - name: Zbuduj program i instalator
+        id: budowa
+        run: ./instalator/zbuduj.ps1
+        timeout-minutes: 45
+
+      - name: Zapamiętaj zbudowane biblioteki
+        if: steps.biblioteki.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            target/release
+          key: ${{ steps.biblioteki.outputs.cache-primary-key }}
+
+      - name: Zainstaluj, zaktualizuj i odinstaluj
+        run: ./instalator/sprawdz.ps1 target/instalator/Przesmyk-instalator.exe
+        timeout-minutes: 10
+
+      - name: To samo na nowym koncie bez praw administratora
+        run: ./instalator/sprawdz.ps1 target/instalator/Przesmyk-instalator.exe -NoweKonto
+        timeout-minutes: 12
+
+      - name: Przejdź przez okna jak człowiek
+        id: okna
+        if: ${{ !cancelled() && steps.budowa.outcome == 'success' }}
+        continue-on-error: true
+        run: ./instalator/sprawdz.ps1 target/instalator/Przesmyk-instalator.exe -Okna obrazki
+        timeout-minutes: 10
+
+      - name: Zostaw obrazki okien
+        if: always() && steps.okna.outcome != 'skipped'
+        uses: actions/upload-artifact@v7
+        with:
+          name: okna
+          path: obrazki
+          retention-days: 3
