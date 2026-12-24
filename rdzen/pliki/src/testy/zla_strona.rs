@@ -114,6 +114,35 @@ async fn przeklamany_kawalek_odrzucony() {
     assert_eq!(fs::read(&b.odebrana().await[0]).unwrap(), z.tresc);
 }
 
+/// Ten sam kawałek przysyłany w kółko, za każdym razem inny.
+#[tokio::test(flavor = "multi_thread")]
+async fn powtarzany_kawalek_liczy_sie_raz() {
+    let f = Folder::nowy("powtarzany");
+    let wpisy = vec![wpis(0, "a.bin", Some(3000))];
+    let (mut b, co, _) = odbiorca(&f, 1000, &wpisy).await;
+    let z = Zly::nowy(Lacze::nowe(b.dyn_(), b.ja), co.nr, 1000, wpisy);
+    let (mut s, _) = z.zacznij().await;
+    let mut d = z.dane().await;
+    for i in 0..20 {
+        let tresc = vec![i; 1000];
+        let k = Kawalek { suma: *blake3::hash(&tresc).as_bytes(), ..z.kawalek(0).0 };
+        assert_eq!(Zly::poslij(&mut d, (k, tresc)).await, Some(ZAPISANY));
+    }
+    for i in 0..3 {
+        assert_eq!(Zly::poslij(&mut d, z.kawalek(i)).await, Some(ZAPISANY));
+    }
+    s.pisz.write_all(&OdNadawcy::Koniec.bajty()).await.unwrap();
+    assert_eq!(Zly::odpowiedz(&mut s).await, OdOdbiorcy::Cala);
+    let gotowy = loop {
+        match b.z.recv().await.unwrap() {
+            ZdarzeniePlikow::Postep { zrobione, bajty, .. } => assert!(zrobione <= bajty, "{zrobione} z {bajty}"),
+            ZdarzeniePlikow::Odebrana { gdzie, .. } => break gdzie,
+            _ => {}
+        }
+    };
+    assert_eq!(fs::read(&gotowy[0]).unwrap(), z.tresc);
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn bomba_zstd_odrzucona() {
     let f = Folder::nowy("bomba");

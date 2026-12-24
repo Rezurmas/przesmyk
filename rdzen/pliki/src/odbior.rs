@@ -661,8 +661,12 @@ impl Wersja {
             self.zapisz_czesc(o, &c, tu).map_err(|e| dysk(&e))?;
             reszta = dalej;
         }
-        zamek(&self.mapa).dopisz(k.numer, k.suma).map_err(|e| dysk(&e))?;
-        self.zrobione.fetch_add(pelna as u64, Relaxed);
+        let mut mapa = zamek(&self.mapa);
+        let nowy = mapa.suma(k.numer).is_none();
+        mapa.dopisz(k.numer, k.suma).map_err(|e| dysk(&e))?;
+        if nowy {
+            self.zrobione.fetch_add(pelna as u64, Relaxed);
+        }
         Ok(true)
     }
 

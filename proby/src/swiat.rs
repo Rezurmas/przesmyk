@@ -43,7 +43,7 @@ fn mcp() -> PathBuf {
 }
 
 pub struct Swiat {
-    _przekaznik: Server,
+    przekaznik: Server,
     przekazniki: Przekazniki,
     katalog: KatalogPamiec,
     pub folder: PathBuf,
@@ -51,7 +51,14 @@ pub struct Swiat {
 
 impl Drop for Swiat {
     fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.folder);
+        // Program zamyka bazę chwilę po tym, jak powie, że skończył
+        for _ in 0..100 {
+            if std::fs::remove_dir_all(&self.folder).is_ok() || !self.folder.exists() {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        eprintln!("folder próby został na dysku: {}", self.folder.display());
     }
 }
 
@@ -70,7 +77,12 @@ impl Swiat {
         let adres = format!("http://{}", s.http_addr().unwrap()).parse().unwrap();
         let folder = std::env::temp_dir().join(format!("przesmyk-calosc-{}", Nr::losowy()));
         std::fs::create_dir_all(&folder).unwrap();
-        Self { _przekaznik: s, przekazniki: Przekazniki::tylko([adres]), katalog: KatalogPamiec::default(), folder }
+        Self { przekaznik: s, przekazniki: Przekazniki::tylko([adres]), katalog: KatalogPamiec::default(), folder }
+    }
+
+    /// Ile bajtów dotąd wpadło do przekaźnika.
+    pub fn przez_przekaznik(&self) -> u64 {
+        self.przekaznik.metrics().server.bytes_recv.get()
     }
 
     pub async fn komputer(&self, nazwa: &str, api: Api, czasy: Czasy) -> Komputer {

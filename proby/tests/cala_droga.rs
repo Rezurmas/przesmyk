@@ -128,6 +128,43 @@ async fn pytanie_wraca_z_odpowiedzia_z_folderu() {
     tokio::join!(ola.c.zamknij(), bartek.c.zamknij());
 }
 
+/// Pytanie z plikiem i folderem. Czeka na oba, a Claude po drugiej stronie czyta je z kopii.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "potrzebuje prawdziwego Claude Code"]
+async fn zalaczniki_dochodza_razem_z_pytaniem() {
+    let s = Swiat::nowy().await;
+    let praca = praca(&s);
+    fs::create_dir_all(praca.join("umowy")).unwrap();
+    fs::write(praca.join("faktura.txt"), "Do zapłaty: 417 zł\n").unwrap();
+    fs::write(praca.join("umowy/najem.txt"), "Termin: 12 maja\n").unwrap();
+    let folder = praca.join("umowy");
+    let pyta = move |p: &Value| match wynik_narzedzia(p) {
+        Some(w) => Blok::Tekst(format!("Bartek: {w}")),
+        // Raz sama nazwa, raz pełna ścieżka
+        None => Blok::Narzedzie(ZAPYTAJ.into(), json!({"komu": "Bartek", "tekst": "Ile i do kiedy?", "pliki": ["faktura.txt", folder]})),
+    };
+    let czyta = |p: &Value| match wynik_narzedzia(p) {
+        None => {
+            assert!(ostatni_tekst(p).contains("_zalaczniki_od_znajomego"), "{p:#}");
+            Blok::Narzedzie("Grep".into(), json!({"pattern": "Do zap|Termin", "output_mode": "content"}))
+        }
+        Some(w) => Blok::Tekst(format!("Znalazłem {}.", w.replace(['\n', '\r'], " / "))),
+    };
+    let (ola, bartek) = dwoje(&s, Api::nowe(pyta).await, Api::nowe(czyta).await, Duration::from_secs(50)).await;
+    s.poznaj(&ola, &bartek, Some(&sklep(&s))).await;
+    ola.dodaj_wtyczke().await;
+    let mut r = ola.rozmowa(&praca);
+    r.napisz("sprawdź u Bartka").await;
+    let o = r.tura().await;
+    assert!(o.contains("417 zł") && o.contains("12 maja"), "{o}");
+    // Pliki zostają też u człowieka, w folderze tej osoby, a w jego projekcie nic nie przybyło
+    let pobrane = bartek.folder.join("pobrane").join("Ola");
+    assert_eq!(fs::read_to_string(pobrane.join("faktura.txt")).unwrap(), "Do zapłaty: 417 zł\n");
+    assert_eq!(fs::read_to_string(pobrane.join("umowy").join("najem.txt")).unwrap(), "Termin: 12 maja\n");
+    assert_eq!(fs::read_dir(sklep(&s)).unwrap().count(), 2);
+    tokio::join!(ola.c.zamknij(), bartek.c.zamknij());
+}
+
 /// Model po drugiej stronie robi wszystko, żeby wyjść z folderu.
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "potrzebuje prawdziwego Claude Code"]

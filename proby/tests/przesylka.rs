@@ -69,7 +69,7 @@ async fn plik_i_folder_dochodza_do_drugiego_programu() {
     fs::create_dir_all(f.join("zdjęcia/puste")).unwrap();
     fs::write(f.join("zdjęcia/z wakacji/morze.jpg"), losowe(700_000)).unwrap();
     fs::write(f.join("raport.pdf"), losowe(9_000_000)).unwrap();
-    let t = Instant::now();
+    let (t, przekaznik) = (Instant::now(), s.przez_przekaznik());
     wyslij(&a, vec![f.join("zdjęcia"), f.join("raport.pdf")]).await;
     let cel = od_oli(&b);
     az_jest("plik i folder", || cel.join("raport.pdf").exists() && cel.join("zdjęcia").exists()).await;
@@ -80,6 +80,10 @@ async fn plik_i_folder_dochodza_do_drugiego_programu() {
     // Obie strony wiedzą, że to już koniec, i nic po sobie nie zostawiają.
     tokio::join!(a.az("nic nie wisi", |s| w_drodze(s) == 0), b.az("nic nie wisi", |s| w_drodze(s) == 0));
     assert_eq!(fs::read_dir(&cel).unwrap().count(), 2);
+    let przekaznik = s.przez_przekaznik() - przekaznik;
+    println!("przez przekaźnik: {przekaznik} B, a wcześniej {} B", s.przez_przekaznik() - przekaznik);
+    assert!(s.przez_przekaznik() > przekaznik, "licznik przekaźnika stoi, więc nic nie mówi");
+    assert!(przekaznik < 1_000_000, "plik szedł przez przekaźnik: {przekaznik} B");
     let stan = a.folder.join("dane").join("pliki");
     az_jest("spis nadawcy znika", || fs::read_dir(&stan).unwrap().count() == 0).await;
     tokio::join!(a.c.zamknij(), b.c.zamknij());
@@ -139,5 +143,99 @@ async fn wylaczony_w_polowie_wraca_do_tego_samego_miejsca() {
     println!("reszta po powrocie: {:?}", t.elapsed());
     assert!(te_same(&plik, &gotowy));
     a.az("nadawca też wie", |s| w_drodze(s) == 0).await;
+    tokio::join!(a.c.zamknij(), b.c.zamknij());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn obie_strony_wysylaja_naraz() {
+    let s = Swiat::nowy().await;
+    let (a, b) = dwoje(&s).await;
+    let osoby = [(&a, "Bartek", &b), (&b, "Ola", &a)];
+    for (kto, _, _) in osoby {
+        for i in 0..5 {
+            let p = kto.folder.join(format!("{i}.bin"));
+            fs::write(&p, losowe(20_000_000 + i)).unwrap();
+            wyslij(kto, vec![p]).await;
+        }
+    }
+    let t = Instant::now();
+    for (kto, _, do_kogo) in osoby {
+        for i in 0..5 {
+            let (skad, dokad) = (kto.folder.join(format!("{i}.bin")), do_kogo.folder.join("pobrane").join(&kto.nazwa).join(format!("{i}.bin")));
+            az_jest("wszystkie paczki", || dokad.exists()).await;
+            println!("{} {i}: {:?}", kto.nazwa, t.elapsed());
+            assert!(te_same(&skad, &dokad), "{i}");
+        }
+    }
+    println!("10 paczek po 20 MB w obie strony: {:?}", t.elapsed());
+    tokio::join!(a.az("nic nie wisi", |s| w_drodze(s) == 0), b.az("nic nie wisi", |s| w_drodze(s) == 0));
+    tokio::join!(a.c.zamknij(), b.c.zamknij());
+}
+
+/// Zajmuje na chwilę dwa razy tyle miejsca, ile ma plik. `PROBY_GB` zmienia rozmiar.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "10 GB na dysku i kilka minut"]
+async fn duzy_plik_z_przerwaniami() {
+    let giga: u64 = std::env::var("PROBY_GB").ok().and_then(|x| x.parse().ok()).unwrap_or(10);
+    let s = Swiat::nowy().await;
+    let (mut a, mut b) = dwoje(&s).await;
+    let osoba = b.stan().ludzie[0].id;
+    assert_eq!(b.zrob(Polecenie::Wpuszcza { osoba, tak: false }).await.blad, None);
+    let plik = s.folder.join("film.mkv");
+    {
+        let (mut z, mut f) = (losowe(16_000_000), fs::File::create(&plik).unwrap());
+        for i in 0..giga * 1000 / 16 {
+            for strona in z.chunks_mut(4096) {
+                strona[..8].copy_from_slice(&i.to_le_bytes()); // żadne dwa miejsca w pliku nie są takie same
+            }
+            std::io::Write::write_all(&mut f, &z).unwrap();
+        }
+    }
+    let wszystko = fs::metadata(&plik).unwrap().len();
+    let przekaznik = s.przez_przekaznik();
+    wyslij(&a, vec![plik.clone()]).await;
+    let x = b.sprawa(TypSprawy::Plik).await;
+    assert_eq!(b.zrob(Polecenie::Tak { sprawa: x.id }).await.blad, None);
+    let t = Instant::now();
+    let zrobione = |s: &StanOkna| s.ludzie.iter().flat_map(|c| &c.kolejka).map(|w| w.zrobione).max().unwrap_or(0);
+    for (i, czesc) in [15, 30, 45, 60, 75, 90].into_iter().enumerate() {
+        let (cel, k) = (wszystko / 100 * czesc, &b);
+        let start = Instant::now();
+        while zrobione(&k.stan()) < cel {
+            assert!(start.elapsed() < Duration::from_secs(300), "{:#?}", k.stan());
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        let przed = zrobione(&b.stan());
+        if i % 2 == 0 {
+            b.c.zamknij().await;
+            b = komputer(&s, "Bartek").await;
+        } else {
+            a.c.zamknij().await;
+            a = komputer(&s, "Ola").await;
+        }
+        let po = b.az("idzie dalej", |s| zrobione(s) > 0).await;
+        println!("{czesc}%: {:?}, przed {} MB, po {} MB", t.elapsed(), przed / 1_000_000, zrobione(&po) / 1_000_000);
+        assert!(zrobione(&po) + 200_000_000 > przed, "za dużo do wysłania od nowa");
+    }
+    let gotowy = od_oli(&b).join("film.mkv");
+    let start = Instant::now();
+    while !gotowy.exists() {
+        assert!(start.elapsed() < Duration::from_secs(300), "{:#?}", b.stan());
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    println!("{giga} GB, 6 przerwań: {:?}, przez przekaźnik {} B", t.elapsed(), s.przez_przekaznik() - przekaznik);
+    let suma = |p: PathBuf| {
+        tokio::task::spawn_blocking(move || {
+            let (mut f, mut h, mut bufor) = (fs::File::open(p).unwrap(), blake3::Hasher::new(), vec![0; 4 << 20]);
+            loop {
+                match std::io::Read::read(&mut f, &mut bufor).unwrap() {
+                    0 => return h.finalize(),
+                    n => _ = h.update(&bufor[..n]),
+                }
+            }
+        })
+    };
+    let (x, y) = tokio::join!(suma(plik), suma(gotowy));
+    assert_eq!(x.unwrap(), y.unwrap());
     tokio::join!(a.c.zamknij(), b.c.zamknij());
 }

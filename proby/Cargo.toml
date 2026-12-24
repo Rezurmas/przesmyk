@@ -7,6 +7,7 @@ publish.workspace = true
 
 [dependencies]
 anyhow.workspace = true
+blake3.workspace = true
 calosc.workspace = true
 iroh-relay.workspace = true
 klod.workspace = true
