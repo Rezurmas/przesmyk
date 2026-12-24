@@ -50,6 +50,7 @@ const kolej = SCENY.slice(); await Promise.all(Array.from({ length: 5 }, async (
 // Klikalna karta ma leżeć na narysowanej bez żadnej różnicy, a kliknięcie tuż po wysunięciu się nie liczy
 for (const dpr of [1, 1.5]) {
   const a = await P.karta({ przed: ZEGAR + TAURI, w: 560, h: 720, dpr }), b = await P.karta({ przed: ZEGAR + TAURI, w: 352, h: 208, dpr }); await a.idz(P.adres + 'przejscie.html'); await b.idz(P.adres + 'karta.html');
+  if (!await a.js("return __w.some((x)=>x[0]==='kartka'&&x[1].karta===null)&&__w.some((x)=>x[0]==='pasek'&&x[1].strona===null)")) zle('świeża strona nie odsunęła okien, które mogły zostać na ekranie');
   await a.js(`__z.ruch({payload:${JSON.stringify(list('od', 'pelne', { karta: PYTANIE }))}});await __dalej(2000)`);
   const p = await a.js("return __w.filter((x)=>x[0]==='kartka').at(-1)[1]"); if (!p.poloz) zle('pasek nie położył karty'); await b.js(`__z.kartka({payload:${JSON.stringify(p)}});await __dalej(400)`);
   await b.js("document.querySelector('#karta .glowny').click()"); if (await b.js("return __w.length")) zle('kliknięcie tuż po wysunięciu karty coś zrobiło');
@@ -58,6 +59,19 @@ for (const dpr of [1, 1.5]) {
   for (const c of [a, b]) await c.js("document.documentElement.style.background='#445'"); const [x, y] = [await a.zdjecie(), await b.zdjecie()];
   const r = await a.js(`const o=async(d)=>{const i=await createImageBitmap(await(await fetch(d)).blob());const c=new OffscreenCanvas(i.width,i.height).getContext('2d');c.drawImage(i,0,0);return c};`.replace('await(await fetch(d)).blob()', "new Blob([Uint8Array.from(atob(d),(z)=>z.charCodeAt(0))],{type:'image/png'})") + `const A=await o('${x}'),B=await o('${y}'),k=${dpr},m=Math.ceil(14*k),w=352*k-2*m,h=208*k-2*m,p=A.getImageData(120*k+m,256*k+m,w,h).data,q=B.getImageData(m,m,w,h).data;let n=0,d=0;for(let i=0;i<p.length;i+=4){const r=Math.max(Math.abs(p[i]-q[i]),Math.abs(p[i+1]-q[i+1]),Math.abs(p[i+2]-q[i+2]));if(r){n++;d=Math.max(d,r)}}return [n,d]`);
   if (r[1] > 24) zle(`karta różni się od rysunku przy ${dpr}: ${r[0]} pikseli, najwięcej o ${r[1]}`); else console.log(`przekazanie karty przy powiększeniu ${dpr}: różnych pikseli ${r[0]}, najwięcej o ${r[1]}`);
+
+  // Następna sprawa wchodzi pod ten sam przycisk bez chowania karty.
+  const druga = { ...p.karta, przyciski: [g('Odbierz', tak(8)), g('Odrzuć', nie(8))] };
+  await b.js(`__z.kartka({payload:${JSON.stringify({ karta: druga, poloz: true })}})`);
+  const klik = "document.querySelector('#karta .glowny').click()";
+  await b.js('await __dalej(150);' + klik);
+  if (await b.js('return __w.length') !== 1) zle('drugie kliknięcie zatwierdziło następną sprawę');
+  await b.js('await __dalej(400);' + klik);
+  if (!await b.js('return __w.length === 2 && __w[1][1].polecenie.sprawa === 8')) zle('druga sprawa nie przyjęła kliknięcia po zwłoce');
+  // Ta sama sprawa, ale odpowie inna rozmowa
+  await b.js(`__z.kartka({payload:${JSON.stringify({ karta: { ...druga, rozmowa: 'inna' }, poloz: true })}})`);
+  await b.js('await __dalej(150);' + klik);
+  if (await b.js('return __w.length') !== 2) zle('drugie kliknięcie oddało pytanie rozmowie, której nikt nie zdążył zobaczyć');
 }
 if (OBRAZKI) {
   zdjecia.sort((a, b) => SCENY.findIndex((s) => a[0].startsWith(s[0] + ' ' + a[0].split(' ').pop())) - SCENY.findIndex((s) => b[0].startsWith(s[0] + ' ' + b[0].split(' ').pop())));

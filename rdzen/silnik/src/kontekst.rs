@@ -68,7 +68,9 @@ impl Kontekst<'_> {
 
     /// Od naszego ostatniego listu do tej osoby odezwał się człowiek: kliknięciem w jej sprawie albo pisząc w tej rozmowie.
     pub fn czlowiek(&self, o: &Osoba, sesja: Option<&str>) -> bool {
-        let w_rozmowie = sesja.and_then(|s| self.pam.rozmowy.get(s)).map_or(0, |z| z.czlowiek);
+        let w_rozmowie = sesja.and_then(|s| self.pam.rozmowy.get(s)).map(|z| z.czlowiek);
+        // Czas z przyszłości zostaje po źle ustawionym zegarze i nic już nie mówi
+        let w_rozmowie = w_rozmowie.filter(|t| *t <= self.teraz).unwrap_or(0);
         w_rozmowie.max(o.klik) > o.ostatni_moj
     }
 

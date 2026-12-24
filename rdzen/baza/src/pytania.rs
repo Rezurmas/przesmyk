@@ -171,9 +171,16 @@ impl Widok<'_> {
         self.prepare_cached("UPDATE pytania SET stan = ?2, zmiana = ?3 WHERE id = ?1")?.execute(params![id, stan, teraz])?;
         self.prepare_cached(
             "DELETE FROM sprawy WHERE (osoba, nr) = (SELECT osoba, nr FROM pytania WHERE id = ?1)
+             AND (typ <> 'odpowiedz' OR (SELECT kierunek FROM pytania WHERE id = ?1) = 1)
              AND typ IN ('pytanie', 'odpowiedz', 'dosc', 'sprawdz', 'wygasl', 'wyslac', 'bez_pliku')",
         )?
         .execute([id])?;
+        Ok(())
+    }
+
+    /// Wycofany przed odczytem list zostawia numer do rozpoznania powtórek, bez treści i nazw.
+    pub fn wyczysc_tresc(&self, id: i64) -> Result<()> {
+        self.execute("UPDATE pytania SET tekst = '', zalaczniki = '[]' WHERE id = ?1 AND stan = 'koniec'", [id])?;
         Ok(())
     }
 
@@ -220,7 +227,7 @@ impl Widok<'_> {
     pub fn skrzynka(&self, osoba: i64) -> Result<(u64, u64)> {
         let (ile, bajty): (i64, i64) = self
             .prepare_cached(
-                "SELECT count(*), coalesce(sum(length(CAST(tekst AS BLOB)) + coalesce(length(CAST(odpowiedz AS BLOB)), 0)), 0) FROM pytania
+                "SELECT count(*), coalesce(sum(length(CAST(tekst AS BLOB)) + length(CAST(zalaczniki AS BLOB)) + coalesce(length(CAST(odpowiedz AS BLOB)), 0)), 0) FROM pytania
                  WHERE osoba = ?1 AND stan <> 'koniec' AND ((kierunek = 0 AND stan <> 'oddane') OR (kierunek = 1 AND stan = 'gotowe'))",
             )?
             .query_row([osoba], |r| Ok((r.get(0)?, r.get(1)?)))?;
@@ -229,8 +236,11 @@ impl Widok<'_> {
 
     /// Kasuje treść wszystkiego, co zakończone i starsze niż podana chwila. Numery listów zostają w `numery`.
     pub fn skasuj_historie(&self, starsze_niz: i64) -> Result<usize> {
-        let n = self.execute("DELETE FROM pytania WHERE stan = 'koniec' AND zmiana <= ?1", [starsze_niz])?;
-        self.execute("DELETE FROM paczki WHERE stan IN ('gotowa', 'odrzucona', 'wycofana', 'wygasla') AND kiedy <= ?1", [starsze_niz])?;
+        let n = self.execute("DELETE FROM pytania WHERE stan = 'koniec' AND zmiana <= ?1
+             AND NOT EXISTS (SELECT 1 FROM sprawy s WHERE s.osoba = pytania.osoba AND s.nr = pytania.nr)", [starsze_niz])?;
+        self.execute("DELETE FROM paczki WHERE stan IN ('gotowa', 'odrzucona', 'wycofana', 'wygasla') AND kiedy <= ?1
+             AND NOT EXISTS (SELECT 1 FROM pytania p WHERE p.osoba = paczki.osoba AND p.nr = paczki.do_pytania AND p.stan <> 'koniec')
+             AND NOT EXISTS (SELECT 1 FROM sprawy s WHERE s.osoba = paczki.osoba AND s.nr IN (paczki.nr, paczki.do_pytania))", [starsze_niz])?;
         Ok(n)
     }
 }

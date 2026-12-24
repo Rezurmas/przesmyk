@@ -310,6 +310,16 @@ impl Watek {
         self.transakcja(|k| if tak { k.tak(sprawa) } else { k.nie(sprawa) }).unwrap_or_else(nie_zapisane)
     }
 
+    pub(crate) fn oddaj_rozmowie(&mut self, sprawa: i64, sesja: &str) -> Wynik {
+        if !self.pam.otwarta(sesja) {
+            return Wynik { blad: Some("Ta rozmowa jest już zamknięta. Wybierz inną.".into()), ..Wynik::default() };
+        }
+        self.transakcja(|k| {
+            k.w.rozmowa_sprawy(sprawa, sesja)?;
+            k.tak(sprawa)
+        }).unwrap_or_else(nie_zapisane)
+    }
+
     pub(crate) fn wybierz_rozmowe(&mut self, sprawa: i64, rozmowa: String) -> Wynik {
         if self.pam.otwarta(&rozmowa) {
             self.transakcja(|k| k.w.rozmowa_sprawy(sprawa, &rozmowa));
@@ -322,7 +332,26 @@ impl Watek {
         let widoczna = |w: &Self, id: i64| w.pam.karta.as_ref().is_some_and(|k| k.sprawa == Some(id));
         match z {
             ZKarty::Tak { sprawa } if widoczna(self, sprawa) => {
-                let w = self.klikniecie(sprawa, true);
+                // Ostatnia aktywna rozmowa mogła się zmienić, gdy karta leżała na ekranie.
+                let pokazana = self.pam.karta.as_ref().and_then(|k| k.karta.rozmowa.clone());
+                let w = if let Some(sesja) = pokazana {
+                    if !self.pam.otwarta(&sesja) {
+                        self.przerysuj_karte();
+                        return;
+                    }
+                    self.oddaj_rozmowie(sprawa, &sesja)
+                } else {
+                    self.przerysuj_karte();
+                    if self.pam.karta.as_ref().is_some_and(|k| k.karta.rozmowa.is_some()) {
+                        return;
+                    }
+                    let w = self.klikniecie(sprawa, true);
+                    if w.blad.as_deref() == Some(BRAK_ROZMOWY) && !self.pam.otwarte().is_empty() {
+                        // Rozmowy są, tylko żadna nie jest wskazana. Wybór mieści się w oknie, a na karcie nie.
+                        return self.pokaz_w_oknie(sprawa, false);
+                    }
+                    w
+                };
                 self.po_kliknieciu(w);
             }
             ZKarty::Nie { sprawa } if widoczna(self, sprawa) => {
@@ -333,10 +362,7 @@ impl Watek {
                 self.wybierz_rozmowe(sprawa, rozmowa);
                 self.przerysuj_karte();
             }
-            ZKarty::Pokaz { sprawa, odpisz } => {
-                self.zabierz_karte();
-                self.wykonaj(Skutek::System(DoSystemu::PokazOkno { sprawa: Some(sprawa), odpisz }));
-            }
+            ZKarty::Pokaz { sprawa, odpisz } => self.pokaz_w_oknie(sprawa, odpisz),
             ZKarty::Zatrzymaj { nr } => {
                 if let Some(p) = self.pam.przebieg.as_ref().filter(|p| p.nr == nr).map(|p| p.pytanie) {
                     self.koniec_karty_pytania(&nr);
@@ -347,6 +373,11 @@ impl Watek {
             ZKarty::Schowaj => self.zabierz_karte(),
             ZKarty::Tak { .. } | ZKarty::Nie { .. } | ZKarty::RozmowaSprawy { .. } => {}
         }
+    }
+
+    fn pokaz_w_oknie(&mut self, sprawa: i64, odpisz: bool) {
+        self.zabierz_karte();
+        self.wykonaj(Skutek::System(DoSystemu::PokazOkno { sprawa: Some(sprawa), odpisz }));
     }
 
     pub(crate) fn odpowiedz_oknu(&mut self, odp: oneshot::Sender<Wynik>, w: Wynik) {

@@ -482,14 +482,15 @@ impl Watek {
             Polecenie::Wycofaj { nr } => self.transakcja(|k| k.wycofaj(nr)).unwrap_or_else(nie_zapisane),
 
             Polecenie::Tak { sprawa } => self.klikniecie(sprawa, true),
+            Polecenie::OddajRozmowie { sprawa, rozmowa } => self.oddaj_rozmowie(sprawa, &rozmowa),
             Polecenie::Nie { sprawa } => self.klikniecie(sprawa, false),
             Polecenie::Odpisz { sprawa, tekst } => self.transakcja(|k| k.odpisz(sprawa, tekst)).unwrap_or_else(nie_zapisane),
             Polecenie::RozmowaSprawy { sprawa, rozmowa } => self.wybierz_rozmowe(sprawa, rozmowa),
             Polecenie::Dokad { dokad } => self.ustawienie("dokad", &dokad),
 
             Polecenie::WstrzymajWszystko { tak } => {
-                self.transakcja(|k| k.wstrzymaj_wszystkich(tak));
-                info(if tak { "Wstrzymano wszystkie połączenia." } else { "Wznowiono." })
+                self.transakcja(|k| k.wstrzymaj_wszystkich(tak))
+                    .map_or_else(nie_zapisane, |_| info(if tak { "Wstrzymano wszystkie połączenia." } else { "Wznowiono." }))
             }
             Polecenie::Nowi { tak } => {
                 let w = self.ustawienie("nowi", &tak);

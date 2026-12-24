@@ -124,12 +124,19 @@ fn sprawa_znika_razem_ze_stanem() {
     for typ in
         [TypSprawy::Pytanie, TypSprawy::Odpowiedz, TypSprawy::Dosc, TypSprawy::Sprawdz, TypSprawy::Wygasl, TypSprawy::Wyslac, TypSprawy::BezPliku]
     {
-        let p = pytanie(id, Kierunek::Od, StanPytania::Czlowiek);
+        let moje = typ == TypSprawy::Odpowiedz;
+        let p = pytanie(id, if moje { Kierunek::Do } else { Kierunek::Od }, StanPytania::Czlowiek);
         let p = Pytanie { id: w.dodaj_pytanie(&p).unwrap(), ..p };
         let s = SprawaWBazie { id: 0, typ, osoba: id, nr: p.nr, kiedy: 1, tekst: "t".into(), pod: None, rozmowa: None, dane: None };
         let n = w.dodaj_sprawe(&s).unwrap();
         assert_eq!(w.dodaj_sprawe(&SprawaWBazie { tekst: "nowszy".into(), ..s }).unwrap(), n, "ta sama sprawa nie mnoży się");
         assert_eq!(w.sprawa(n).unwrap().unwrap().tekst, "nowszy");
+        if moje {
+            // Pytanie drugiej osoby o tym samym numerze to inne pytanie
+            let cudze = w.dodaj_pytanie(&Pytanie { nr: p.nr, ..pytanie(id, Kierunek::Od, StanPytania::Czlowiek) }).unwrap();
+            w.stan_pytania(cudze, StanPytania::Koniec, 2).unwrap();
+            assert!(w.sprawa(n).unwrap().is_some(), "zgoda na odczyt odpowiedzi zniknęła z cudzym pytaniem");
+        }
         w.stan_pytania(p.id, StanPytania::Koniec, 2).unwrap();
         assert_eq!(w.sprawa(n).unwrap(), None, "{typ:?}");
     }
@@ -152,7 +159,7 @@ fn usuniecie_osoby_zabiera_wszystko_a_ponowne_poznanie_niczego_nie_dziedziczy() 
     assert_eq!(w.osoby().unwrap().len(), 1);
     assert!(w.pytania_w_stanie(Kierunek::Od, StanPytania::WSZYSTKIE).unwrap().is_empty());
     assert_eq!(w.najblizsze_wygasniecie().unwrap(), None);
-    assert_eq!(w.zuzyte(Some(&k), "claude", 0).unwrap().0, 1, "usunięcie osoby nie zeruje jej limitu");
+    assert_eq!(w.zuzyte(Some(&k), "claude", 0, 100).unwrap().0, 1, "usunięcie osoby nie zeruje jej limitu");
 }
 
 #[test]
@@ -184,9 +191,10 @@ fn seria_i_limity() {
         w.zuzyj(&Klucz::losowy(), "claude", t, 1).unwrap();
         w.zuzyj(&k, "pliki", t, 1 << 40).unwrap();
     }
-    assert_eq!(w.zuzyte(Some(&k), "claude", 10).unwrap(), (2, 2));
-    assert_eq!(w.zuzyte(None, "claude", 0).unwrap().0, 6);
-    assert_eq!(w.zuzyte(Some(&k), "pliki", 0).unwrap().1, 3 << 40);
+    assert_eq!(w.zuzyte(Some(&k), "claude", 10, 100).unwrap(), (2, 2));
+    assert_eq!(w.zuzyte(None, "claude", 0, 100).unwrap().0, 6);
+    assert_eq!(w.zuzyte(Some(&k), "pliki", 0, 100).unwrap().1, 3 << 40);
+    assert_eq!(w.zuzyte(Some(&k), "claude", 0, 25).unwrap().0, 2, "wpis z przyszłości nie zajmuje limitu");
 }
 
 #[test]
@@ -194,9 +202,11 @@ fn skrzynka_liczy_bajty_a_nie_litery() {
     let b = Baza::w_pamieci().unwrap();
     let w = b.widok();
     let id = osoba(&b, Klucz::losowy(), "Ola");
-    w.dodaj_pytanie(&pytanie(id, Kierunek::Od, StanPytania::Czlowiek)).unwrap();
+    let p = pytanie(id, Kierunek::Od, StanPytania::Czlowiek);
+    let nazwy = serde_json::to_string(&p.zalaczniki).unwrap();
+    w.dodaj_pytanie(&p).unwrap();
     w.dodaj_pytanie(&pytanie(id, Kierunek::Od, StanPytania::Koniec)).unwrap();
-    assert_eq!(w.skrzynka(id).unwrap(), (1, "ćma".len() as u64));
+    assert_eq!(w.skrzynka(id).unwrap(), (1, ("ćma".len() + nazwy.len()) as u64));
 }
 
 #[test]
