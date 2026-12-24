@@ -65,7 +65,9 @@ jobs:
         run: ./instalator/sprawdz.ps1 target/instalator/Przesmyk-instalator.exe
         timeout-minutes: 10
 
+      # Następne sprawdzenia nie czekają na wynik poprzednich, żeby jedno uruchomienie pokazało wszystkie kłopoty
       - name: To samo na nowym koncie bez praw administratora
+        if: ${{ !cancelled() && steps.budowa.outcome == 'success' }}
         run: ./instalator/sprawdz.ps1 target/instalator/Przesmyk-instalator.exe -NoweKonto
         timeout-minutes: 12
 

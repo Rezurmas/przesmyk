@@ -2,7 +2,7 @@
 #
 #   pwsh instalator/sprawdz.ps1 <instalator>                 na koncie, które uruchomiło skrypt
 #   pwsh instalator/sprawdz.ps1 <instalator> -NoweKonto      na nowym koncie bez praw administratora
-#   pwsh instalator/sprawdz.ps1 <instalator> -Okna <folder>  klawiszami jak człowiek, z obrazkami okien
+#   pwsh instalator/sprawdz.ps1 <instalator> -Okna <folder>  przez okna jak człowiek, z obrazkami, także przy powiększeniu ekranu
 #
 # Naprawdę instaluje Przesmyk i kasuje jego dane, dlatego działa tylko na jednorazowym Windowsie GitHuba.
 #Requires -Version 7.4
@@ -92,27 +92,67 @@ function Rozmowa {
     $p
 }
 
+# Na świeżym koncie nie ma nawet samego klucza
+function StartujeZWindows { $null -ne (Get-Item $autostart -ErrorAction Ignore)?.GetValue('Przesmyk') }
+
 function Zniknal {
     Sprawdz 'nie ma folderu programu' (-not (Test-Path $app))
     Sprawdz 'nie ma skrótu w menu Start' (-not (Test-Path $skrot))
     Sprawdz 'nie ma wpisu na liście programów' (-not (Test-Path "HKCU:\$wpis"))
-    Sprawdz 'nie ma startu razem z Windows' (-not (Get-ItemProperty $autostart).PSObject.Properties['Przesmyk'])
+    Sprawdz 'nie ma startu razem z Windows' (-not (StartujeZWindows))
 }
 
 $administrator = [Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 Write-Host "$([Environment]::OSVersion.VersionString), prawa administratora: $(if ($administrator) { 'tak' } else { 'nie' })"
 
 if ($Okna) {
-    Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+    Add-Type -AssemblyName System.Windows.Forms, System.Drawing, UIAutomationClient, UIAutomationTypes
+    Add-Type -Namespace Przesmyk -Name Ekran -MemberDefinition @'
+public struct Ramka { public int Lewo, Gora, Prawo, Dol; }
+[DllImport("user32.dll")] public static extern IntPtr SetThreadDpiAwarenessContext(IntPtr jak);
+[DllImport("user32.dll")] public static extern uint GetDpiForWindow(IntPtr okno);
+[DllImport("user32.dll", EntryPoint = "SystemParametersInfoW")] public static extern bool Pole(uint co, uint nic, out Ramka pole, uint zapis);
+[DllImport("user32.dll", EntryPoint = "SystemParametersInfoW")] public static extern bool Powieksz(uint co, int ile, IntPtr nic, uint zapis);
+[DllImport("dwmapi.dll")] public static extern int DwmGetWindowAttribute(IntPtr okno, uint co, out Ramka ramka, int bajty);
+'@
+    # Bez tego Windows przelicza położenie okien tak, jakby ekran nie był powiększony
+    $null = [Przesmyk.Ekran]::SetThreadDpiAwarenessContext([IntPtr]::new(-4))
+    # GitHub daje mały ekran, na którym nie da się ustawić powiększenia
+    powershell -NoProfile -Command 'Set-DisplayResolution -Width 1920 -Height 1080 -Force -WarningAction SilentlyContinue' 2>&1 | Out-Host
+
     New-Item $Okna -ItemType Directory -Force | Out-Null
     $powloka = New-Object -ComObject WScript.Shell
-    function Obrazek([string]$nazwa) {
-        $e = [Windows.Forms.Screen]::PrimaryScreen.Bounds
+    $uia = [Windows.Automation.AutomationElement]
+    # Okna programu, które naprawdę widać. Dwa okna przejścia Przesmyku czekają daleko poza ekranem.
+    function Widoczne([string]$nazwa) {
+        foreach ($p in Get-Process $nazwa -ErrorAction Ignore) {
+            $uia::RootElement.FindAll('Children', [Windows.Automation.PropertyCondition]::new($uia::ProcessIdProperty, $p.Id)) |
+                Where-Object { $_.Current.Name -and $_.Current.BoundingRectangle.X -gt -10000 }
+        }
+    }
+    function Obrazek([string]$nazwa, [string]$czyje) {
+        $e = [Windows.Forms.SystemInformation]::VirtualScreen
         $b = [Drawing.Bitmap]::new($e.Width, $e.Height)
         $g = [Drawing.Graphics]::FromImage($b)
         $g.CopyFromScreen($e.Location, [Drawing.Point]::Empty, $e.Size)
         $b.Save((Join-Path $Okna "$nazwa.png"))
         $g.Dispose(); $b.Dispose()
+        # Napisy z okna trafiają też do dziennika, tak jak przeczytałby je czytnik ekranu
+        try {
+            foreach ($o in Widoczne $czyje) {
+                Write-Host "    okno: $($o.Current.Name)"
+                foreach ($x in $o.FindAll('Descendants', [Windows.Automation.Condition]::TrueCondition)) {
+                    if ($x.Current.Name) { Write-Host "      $($x.Current.LocalizedControlType): $($x.Current.Name)" }
+                }
+            }
+        }
+        catch { Write-Host "    nie przeczytałem okna: $_" }
+    }
+    function Przycisk([string]$czyje, [string[]]$nazwy) {
+        $rodzaj = [Windows.Automation.PropertyCondition]::new($uia::ControlTypeProperty, [Windows.Automation.ControlType]::Button)
+        $p = Widoczne $czyje | ForEach-Object { $_.FindAll('Descendants', $rodzaj) } | Where-Object { $_.Current.Name -in $nazwy } | Select-Object -First 1
+        Sprawdz "jest przycisk $($nazwy -join ' albo ')" $p
+        if ($p) { $p.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke() }
     }
     function Klawisz([int]$proces, [string]$klawisze) {
         Sprawdz "okno dla klawisza $klawisze jest na wierzchu" $powloka.AppActivate($proces)
@@ -125,13 +165,34 @@ if ($Okna) {
     Start-Process $Instalator
     # Instalator uruchamia swoją kopię z folderu tymczasowego i to ona ma okno
     $null = Czekaj { Okno 'Przesmyk-instalator*' }
-    Start-Sleep 2; Obrazek '1-instalator'
+    Start-Sleep 2; Obrazek '1-instalator' 'Przesmyk-instalator*'
     Klawisz (Okno 'Przesmyk-instalator*').Id '{ENTER}'
     Sprawdz 'pliki trafiły na miejsce' (Czekaj { Test-Path "$app\unins000.exe" } 60)
-    Start-Sleep 4; Obrazek '2-gotowe'
+    Start-Sleep 4; Obrazek '2-gotowe' 'Przesmyk-instalator*'
     Klawisz (Okno 'Przesmyk-instalator*').Id '{ENTER}'
-    Sprawdz 'ostatnia strona uruchomiła program' (Czekaj { Okno 'przesmyk' } 60)
-    Start-Sleep 8; Obrazek '3-program'
+    Sprawdz 'ostatnia strona uruchomiła program' (Czekaj { Widoczne 'przesmyk' } 60)
+    Start-Sleep 8; Obrazek '3-program' 'przesmyk'
+
+    # Ile kroków ponad to, co Windows sam uważa za właściwe: 100%, 125%, 150%
+    foreach ($krok in 0, 1, 2, 0) {
+        $null = [Przesmyk.Ekran]::Powieksz(0x9F, $krok, [IntPtr]::Zero, 1)
+        Start-Sleep 3
+        $null = Uruchom $program '--zakoncz'
+        Start-Process $program
+        $null = Czekaj { Widoczne 'przesmyk' } 60
+        Start-Sleep 5
+        $o = [IntPtr](Widoczne 'przesmyk' | Select-Object -First 1).Current.NativeWindowHandle
+        $skala = [Przesmyk.Ekran]::GetDpiForWindow($o) / 96
+        $pole = $ramka = [Przesmyk.Ekran+Ramka]::new()
+        $null = [Przesmyk.Ekran]::Pole(0x30, 0, [ref]$pole, 0)
+        $null = [Przesmyk.Ekran]::DwmGetWindowAttribute($o, 9, [ref]$ramka, 16)
+        Write-Host "Powiększenie $($skala * 100)%: wolne miejsce $($pole.Prawo - $pole.Lewo) x $($pole.Dol - $pole.Gora), okno $($ramka.Prawo - $ramka.Lewo) x $($ramka.Dol - $ramka.Gora)"
+        $odstep = 12 * $skala
+        Sprawdz 'okno stoi przy zegarze' ([Math]::Abs($pole.Prawo - $ramka.Prawo - $odstep) -le 3 -and [Math]::Abs($pole.Dol - $ramka.Dol - $odstep) -le 3)
+        Sprawdz 'okno jest w całości na ekranie' ($ramka.Lewo -ge $pole.Lewo -and $ramka.Gora -ge $pole.Gora)
+        Sprawdz 'okno ma właściwą szerokość' ([Math]::Abs($ramka.Prawo - $ramka.Lewo - 384 * $skala) -le 3)
+        Obrazek "powiekszenie-$($skala * 100)" 'przesmyk'
+    }
 
     Write-Host 'Aktualizacja przy działającym programie'
     $stary = (Get-Process przesmyk).Id
@@ -140,15 +201,16 @@ if ($Okna) {
 
     Write-Host 'Odinstalowanie z oknami, przy działającym programie'
     Start-Process $program
-    $null = Czekaj { Okno 'przesmyk' } 60
+    $null = Czekaj { Widoczne 'przesmyk' } 60
     Start-Process "$app\unins000.exe"
     $null = Czekaj { Okno '_unins*' }
-    Start-Sleep 2; Obrazek '4-odinstalowanie'
-    Klawisz (Okno '_unins*').Id 'y'
-    Start-Sleep 3; Obrazek '5-pytanie-o-dane'
+    Start-Sleep 2; Obrazek '4-odinstalowanie' '_unins*'
+    Przycisk '_unins*' 'Tak', 'Yes'
+    Start-Sleep 3; Obrazek '5-pytanie-o-dane' '_unins*'
+    # Enter wybiera to, co niczego nie kasuje
     Klawisz (Okno '_unins*').Id '{ENTER}'
     $null = Czekaj { -not (Test-Path $program) } 60
-    Start-Sleep 3; Obrazek '6-koniec'
+    Start-Sleep 3; Obrazek '6-koniec' '_unins*'
     if (Okno '_unins*') { Klawisz (Okno '_unins*').Id '{ENTER}' }
     $null = Czekaj { -not (Test-Path $app) }
     Zniknal
@@ -165,7 +227,7 @@ else {
     $w = Get-ItemProperty "HKCU:\$wpis"
     Sprawdz "na liście programów jest $($w.DisplayName) $($w.DisplayVersion)" ($w.DisplayName -eq 'Przesmyk' -and $w.DisplayVersion -eq (Get-Item $program).VersionInfo.ProductVersion)
     Sprawdz 'niczego nie ma we wpisach całego komputera' (-not (Test-Path "HKLM:\$wpis"))
-    Sprawdz 'sam nie włączył startu z Windows' (-not (Get-ItemProperty $autostart).PSObject.Properties['Przesmyk'])
+    Sprawdz 'sam nie włączył startu z Windows' (-not (StartujeZWindows))
     Sprawdz 'program daje się uruchomić' ((Uruchom $program '--zakoncz') -eq 0)
 
     if ($administrator) {
@@ -186,6 +248,7 @@ else {
     Sprawdz 'dane zostały' (Test-Path $dane)
 
     Write-Host 'Odinstalowanie przy dwóch otwartych rozmowach, ze starego i z nowego pliku'
+    if (-not (Test-Path $autostart)) { $null = New-Item $autostart }
     Set-ItemProperty $autostart Przesmyk "`"$program`" --cicho"
     Sprawdz 'odinstalowanie skończyło się bez błędu' ((Odinstaluj) -eq 0)
     Sprawdz 'rozmowy trwają' (-not $rozmowa.HasExited -and -not $druga.HasExited)
