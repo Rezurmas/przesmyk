@@ -90,7 +90,11 @@ impl Kontekst<'_> {
         Ok(())
     }
 
-    pub fn przyszla_decyzja(&mut self, o: &Osoba, nr: &Nr, d: DecyzjaPaczki) -> Result<()> {
+    pub fn przyszla_decyzja(&mut self, o: &Osoba, nr: &Nr, kolejny: u64, d: DecyzjaPaczki) -> Result<()> {
+        // Listy mogą się wyprzedzić, a liczy się ostatnie słowo
+        if self.pam.decyzje.get(nr).is_some_and(|(k, _)| *k > kolejny) {
+            return Ok(());
+        }
         let nasza = |p: &PaczkaWBazie| p.osoba == o.id && p.kierunek == Kierunek::Do;
         let Some(p) =
             self.w.paczka(nr)?.filter(|p| nasza(p) && matches!(p.stan, StanPaczki::Zapowiedziana | StanPaczki::Leci))
@@ -112,7 +116,7 @@ impl Kontekst<'_> {
                 }
             }
         }
-        self.zrob(Skutek::Decyzja(*nr, d));
+        self.zrob(Skutek::Decyzja(*nr, kolejny, d));
         Ok(())
     }
 
@@ -236,7 +240,7 @@ impl Kontekst<'_> {
         let paczki: Vec<_> = self.w.otwarte_paczki()?.into_iter().filter(|p| p.osoba == o.id && p.kierunek == Kierunek::Od).collect();
         let mut leci = paczki.iter().filter(|p| p.stan == StanPaczki::Leci).count();
         for p in paczki.into_iter().filter(|p| p.stan == StanPaczki::Kolejka) {
-            let (_, dzis) = self.w.zuzyte(Some(&o.klucz), "pliki", self.teraz - DOBA_MS)?;
+            let (_, dzis) = self.w.zuzyte(Some(&o.klucz), "pliki", self.teraz - DOBA_MS, self.teraz)?;
             let sama = o.wpuszcza && dzis.saturating_add(p.co.bajty) <= BEZ_PYTANIA;
             if !sama {
                 self.zapytaj_o_paczke(&p, None)?;
@@ -305,7 +309,8 @@ impl Kontekst<'_> {
             self.zdecyduj(p, DecyzjaPaczki::ZlySpis)?;
         } else {
             self.zapytaj_o_paczke(p, Some(&zdanie(e)))?;
-            self.zdecyduj(p, DecyzjaPaczki::BrakMiejsca)?;
+            // Innego kłopotu nadawca nie zrozumie, a decyzja i tak wróciła do człowieka
+            self.zdecyduj(p, if *e == BladPlikow::BrakMiejsca { DecyzjaPaczki::BrakMiejsca } else { DecyzjaPaczki::CzekaNaZgode })?;
         }
         let o = self.osoba(p.osoba)?;
         self.rusz_kolejke(&o)

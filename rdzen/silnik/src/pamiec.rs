@@ -31,8 +31,8 @@ pub struct Pamiec {
     pub wysylanie: HashMap<i64, Wysylanie>,
     pub paczki: HashMap<Nr, WLocie>,
     pub miejsca_wysylek: HashMap<Klucz, std::sync::Arc<tokio::sync::Semaphore>>,
-    /// Co druga strona ostatnio powiedziała o naszej paczce.
-    pub decyzje: HashMap<Nr, DecyzjaPaczki>,
+    /// Co druga strona ostatnio powiedziała o naszej paczce i w którym swoim liście z kolei.
+    pub decyzje: HashMap<Nr, (u64, DecyzjaPaczki)>,
     pub spotkanie: Option<Spotkany>,
     pub pukania: Vec<Pukanie>,
     pub klopoty: BTreeMap<String, Klopot>,

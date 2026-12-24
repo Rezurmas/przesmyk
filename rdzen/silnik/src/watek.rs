@@ -488,8 +488,8 @@ impl Watek {
             Skutek::Ruch(r) => self.pokaz_ruch(r),
             Skutek::Przelot { osoba, kierunek, karta, przeciecie, sprawa } => self.przelot(osoba, kierunek, karta, przeciecie, sprawa),
             Skutek::Sprawa(id) => self.pokaz_sprawe(id),
-            Skutek::Decyzja(nr, d) => {
-                self.pam.decyzje.insert(nr, d);
+            Skutek::Decyzja(nr, kolejny, d) => {
+                self.pam.decyzje.insert(nr, (kolejny, d));
             }
             Skutek::System(d) => {
                 let _ = self.system.send(d);

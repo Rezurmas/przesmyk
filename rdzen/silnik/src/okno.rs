@@ -196,7 +196,7 @@ pub fn stan_paczki(_w: &Widok, pam: &Pamiec, p: &PaczkaWBazie, o: &Osoba, pauza:
         StanPaczki::Zgoda | StanPaczki::Pyta => StanDrogi::CzekaNaZgode,
         StanPaczki::Kolejka => StanDrogi::WKolejce,
         _ if !polaczony => StanDrogi::CzekaNaOsobe,
-        StanPaczki::Zapowiedziana => match pam.decyzje.get(&p.co.nr) {
+        StanPaczki::Zapowiedziana => match pam.decyzje.get(&p.co.nr).map(|(_, d)| d) {
             Some(DecyzjaPaczki::CzekaNaZgode) => StanDrogi::CzekaNaZgode,
             Some(DecyzjaPaczki::BrakMiejsca) => StanDrogi::BrakMiejsca,
             _ => StanDrogi::WKolejce,

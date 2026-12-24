@@ -345,7 +345,12 @@ impl Watek {
                     if self.pam.karta.as_ref().is_some_and(|k| k.karta.rozmowa.is_some()) {
                         return;
                     }
-                    self.klikniecie(sprawa, true)
+                    let w = self.klikniecie(sprawa, true);
+                    if w.blad.as_deref() == Some(BRAK_ROZMOWY) && !self.pam.otwarte().is_empty() {
+                        // Rozmowy są, tylko żadna nie jest wskazana. Wybór mieści się w oknie, a na karcie nie.
+                        return self.pokaz_w_oknie(sprawa, false);
+                    }
+                    w
                 };
                 self.po_kliknieciu(w);
             }
@@ -357,10 +362,7 @@ impl Watek {
                 self.wybierz_rozmowe(sprawa, rozmowa);
                 self.przerysuj_karte();
             }
-            ZKarty::Pokaz { sprawa, odpisz } => {
-                self.zabierz_karte();
-                self.wykonaj(Skutek::System(DoSystemu::PokazOkno { sprawa: Some(sprawa), odpisz }));
-            }
+            ZKarty::Pokaz { sprawa, odpisz } => self.pokaz_w_oknie(sprawa, odpisz),
             ZKarty::Zatrzymaj { nr } => {
                 if let Some(p) = self.pam.przebieg.as_ref().filter(|p| p.nr == nr).map(|p| p.pytanie) {
                     self.koniec_karty_pytania(&nr);
@@ -371,6 +373,11 @@ impl Watek {
             ZKarty::Schowaj => self.zabierz_karte(),
             ZKarty::Tak { .. } | ZKarty::Nie { .. } | ZKarty::RozmowaSprawy { .. } => {}
         }
+    }
+
+    fn pokaz_w_oknie(&mut self, sprawa: i64, odpisz: bool) {
+        self.zabierz_karte();
+        self.wykonaj(Skutek::System(DoSystemu::PokazOkno { sprawa: Some(sprawa), odpisz }));
     }
 
     pub(crate) fn odpowiedz_oknu(&mut self, odp: oneshot::Sender<Wynik>, w: Wynik) {

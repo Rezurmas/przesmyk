@@ -28,8 +28,8 @@ impl Kontekst<'_> {
 
     fn wyczerpany_limit(&self, o: &Osoba) -> Result<Option<String>> {
         let l = self.limity()?;
-        let (godzina, _) = self.w.zuzyte(Some(&o.klucz), "claude", self.teraz - GODZINA_MS)?;
-        let (doba, _) = self.w.zuzyte(None, "claude", self.teraz - DOBA_MS)?;
+        let (godzina, _) = self.w.zuzyte(Some(&o.klucz), "claude", self.teraz - GODZINA_MS, self.teraz)?;
+        let (doba, _) = self.w.zuzyte(None, "claude", self.teraz - DOBA_MS, self.teraz)?;
         Ok(if doba >= l.na_dobe.into() {
             Some(format!("Wyczerpany limit automatycznych odpowiedzi: {} na dobę od wszystkich.", l.na_dobe))
         } else if godzina >= l.na_godzine.into() {

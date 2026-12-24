@@ -709,7 +709,7 @@ async fn dwie_rozmowy_w_jednym_folderze() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn druga_i_cudza_odpowiedz_pominieta() {
-    let mut s = Swiat::nowy().await;
+    let mut s = Swiat::z_czasami(Czasy { narzedzie: Duration::from_secs(5), ..krotkie() }).await;
     s.otworz("a").await;
     let (nr, w) = s.zapytaj("a", "Ola", "kto pierwszy?").await;
     // Bartek zna numer, ale to nie jego pytano
@@ -717,7 +717,7 @@ async fn druga_i_cudza_odpowiedz_pominieta() {
     s.odpowiada(OLA, nr, "pierwsza").await;
     s.odpowiada(OLA, nr, "druga").await;
     let t = s.wynik(w).await;
-    assert!(t.contains("pierwsza") && !t.contains("Bartek"));
+    assert!(t.contains("pierwsza") && !t.contains("Bartek"), "{t}");
     s.chwila().await;
     assert!(s.uzyj_teraz("a", listy()).await.contains("Nic nowego"));
     assert!(!s.uzyj_teraz("a", Co::Listy { numer: Some(nr.krotko()) }).await.contains("druga"));
@@ -805,6 +805,37 @@ async fn karta_pilnuje_pokazanej_rozmowy() {
     s.chwila().await;
     assert!(!s.uzyj_teraz("b", listy()).await.contains("gdzie jest sklep?"), "pytanie trafiło do innej rozmowy niż na karcie");
     assert!(s.uzyj_teraz("a", listy()).await.contains("gdzie jest sklep?"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn karta_bez_wskazanej_rozmowy_otwiera_okno() {
+    let mut s = Swiat::nowy().await;
+    s.otworz("a").await;
+    s.zrob(Polecenie::Dokad { dokad: Dokad::Ja }).await;
+    s.pyta(OLA, "kiedy wysyłka?").await;
+    let x = s.sprawa(TypSprawy::Pytanie).await;
+    s.s.z_karty(ZKarty::Tak { sprawa: x.id });
+    let okno = tokio::time::timeout(Duration::from_secs(2), s.system.recv()).await;
+    assert_eq!(okno, Ok(Some(DoSystemu::PokazOkno { sprawa: Some(x.id), odpisz: false })), "karta odmówiła, choć rozmowa jest otwarta");
+    assert!(!s.uzyj_teraz("a", listy()).await.contains("kiedy wysyłka?"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn odpowiedz_bez_wskazanej_rozmowy_otwiera_okno() {
+    let mut s = Swiat::nowy().await;
+    s.zrob(Polecenie::Czyta { osoba: O, tak: false }).await;
+    s.otworz("a").await;
+    let (nr, _w) = s.zapytaj("a", "Ola", "jaka cena?").await;
+    s.rozmowa("a", "sklep", ZdarzenieRozmowy::Koniec, false).await;
+    s.otworz("b").await;
+    s.zrob(Polecenie::Dokad { dokad: Dokad::Ja }).await;
+    s.odpowiada(OLA, nr, "dwieście").await;
+    let x = s.sprawa(TypSprawy::Odpowiedz).await;
+    s.s.z_karty(ZKarty::Tak { sprawa: x.id });
+    let okno = tokio::time::timeout(Duration::from_secs(2), s.system.recv()).await;
+    assert_eq!(okno, Ok(Some(DoSystemu::PokazOkno { sprawa: Some(x.id), odpisz: false })));
+    assert!(s.zrob(Polecenie::OddajRozmowie { sprawa: x.id, rozmowa: "b".into() }).await.blad.is_none());
+    assert!(s.uzyj_teraz("b", listy()).await.contains("dwieście"));
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -1155,6 +1186,34 @@ async fn po_cudzym_liscie_plik_czeka() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn zly_zegar_nie_wylacza_hamulca() {
+    let mut s = Swiat::nowy().await;
+    s.przewin(30 * DOBA_MS);
+    s.pyta(OLA, "z przyszłości").await;
+    let x = s.sprawa(TypSprawy::Pytanie).await;
+    s.zrob(Polecenie::Nie { sprawa: x.id }).await;
+    s.przewin(-30 * DOBA_MS);
+    s.sam(O, r"C:\projekty\sklep").await;
+    let stoi = |s: &Swiat| s.czeka().iter().any(|x| x.typ == TypSprawy::Dosc);
+    for i in 1..=8 {
+        s.pyta(OLA, &format!("pytanie {i}")).await;
+        s.zadanie(i).await;
+        s.klod.wynik.send(Ok(format!("odpowiedź {i}"))).unwrap();
+        for _ in 0..400 {
+            if stoi(&s) || s.odpowiedzi() >= i {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        if stoi(&s) {
+            assert!(i >= 6, "hamulec zadziałał za wcześnie: {i}");
+            return;
+        }
+    }
+    panic!("po poprawieniu zegara hamulec dwunastu listów nie działa");
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn dwunasty_list_zatrzymuje() {
     let mut s = Swiat::nowy().await;
     s.sam(O, r"C:\projekty\sklep").await;
@@ -1225,6 +1284,32 @@ async fn wznow_wszystkich_nie_budzi_wstrzymanych() {
 }
 
 // ---------------------------------------------------------------- pliki
+
+#[tokio::test(flavor = "multi_thread")]
+async fn spozniona_decyzja_nie_cofa_zgody() {
+    let mut s = Swiat::nowy().await;
+    s.lacze(OLA, StanLacza::Polaczono { wprost: false, ms: 60, zegar_ms: 0 }, Lacznosc::Polaczono).await;
+    s.s.wybrano_pliki(O, vec![r"C:\film.mp4".into()]).await;
+    let Tresc::Paczka(p) = s.wyslano("zapowiedź", |t| matches!(t, Tresc::Paczka(_))).await.tresc else { panic!() };
+    // Każdy list idzie osobnym strumieniem, więc nowszy może wyprzedzić starszy
+    for (kolejny, d) in [(2, DecyzjaPaczki::Przyjeta), (1, DecyzjaPaczki::CzekaNaZgode)] {
+        s.list(OLA, Nr::losowy(), kolejny, Tresc::DecyzjaPaczki { paczka: p.nr, decyzja: d }).await.unwrap();
+    }
+    s.polacz(OLA).await;
+    s.az("plik wyszedł", |st| st.ludzie[0].kolejka.is_empty()).await;
+    assert_eq!(*s.pliki.wyslane.lock().unwrap(), [p.nr]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn klopot_z_dyskiem_to_nie_brak_miejsca() {
+    let s = Swiat::nowy().await;
+    let p = paczka(2000);
+    s.list(OLA, p.nr, 1, Tresc::Paczka(p.clone())).await.unwrap();
+    s.wyslano("zgoda", decyzja(p.nr, DecyzjaPaczki::Przyjeta)).await;
+    s.z_plikow.send(ZdarzeniePlikow::Przerwana { nr: p.nr, blad: BladPlikow::Dysk("brak dostępu do folderu na pliki".into()) }).unwrap();
+    s.wyslano("decyzja wraca do człowieka", decyzja(p.nr, DecyzjaPaczki::CzekaNaZgode)).await;
+    assert_eq!(s.ile_wyslano(decyzja(p.nr, DecyzjaPaczki::BrakMiejsca)), 0);
+}
 
 #[tokio::test(flavor = "multi_thread")]
 async fn odmowa_zwalnia_kolejke_plikow() {

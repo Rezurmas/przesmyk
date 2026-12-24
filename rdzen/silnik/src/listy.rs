@@ -51,7 +51,7 @@ impl Kontekst<'_> {
             Tresc::Postep { na, stan } => self.przyszedl_postep(&o, &na, stan),
             Tresc::Wycofane { ktore, wygasly } => self.przyszlo_wycofanie(&o, &ktore, wygasly),
             Tresc::Paczka(p) => self.przyszla_paczka(&o, p),
-            Tresc::DecyzjaPaczki { paczka, decyzja } => self.przyszla_decyzja(&o, &paczka, decyzja),
+            Tresc::DecyzjaPaczki { paczka, decyzja } => self.przyszla_decyzja(&o, &paczka, l.kolejny, decyzja),
             Tresc::PaczkaCala { paczka } => self.paczka_doszla(&o, &paczka),
             Tresc::Nieznana => Ok(()),
         }
