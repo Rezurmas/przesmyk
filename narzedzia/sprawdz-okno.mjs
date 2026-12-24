@@ -126,6 +126,9 @@ const kolej = EKRANY.slice(); await Promise.all(Array.from({ length: 6 }, async 
   const stan = (s) => c.js(`__zd.stan({payload:${JSON.stringify(s)}})`), pole = "const p = document.activeElement; return p.id + '|' + p.value + '|' + p.selectionStart";
   await c.js(`document.getElementById('oKod').focus();${pisz('oKod', 'noc')};document.getElementById('oKod').setSelectionRange(1, 1)`);
   for (const [s, opis] of [[{ ...bez, numer: 21, czeka: [puka] }, 'pukanie'], [{ ...bez, numer: 22, czeka: [puka], wtyczka: 'brak' }, 'baner'], [{ ...bez, numer: 23 }, 'zniknięcie sprawy']]) { await stan(s); const jest = await c.js(pole); if (jest !== 'oKod|noc|1') { klopoty++; console.log(`  ${opis} zabiera klawiaturę z pola kodu: ${jest}`); } }
+  const zatrzymany = (key, d = {}) => c.js(`return !document.activeElement.dispatchEvent(new KeyboardEvent('keydown', ${JSON.stringify({ key, bubbles: true, cancelable: true, ...d })}))`);
+  for (const [key, d] of [['F5'], ['F3'], ['F7'], ['r', { ctrlKey: true }], ['R', { ctrlKey: true, shiftKey: true }], ['f', { ctrlKey: true }], ['p', { ctrlKey: true }]]) if (!await zatrzymany(key, d)) { klopoty++; console.log(`  klawisz przeglądarki ${key} działa w oknie`); }
+  for (const [key, d] of [['f'], ['v', { ctrlKey: true }], ['a', { ctrlKey: true }], ['z', { ctrlKey: true }], ['ś', { ctrlKey: true, altKey: true }], ['F4', { altKey: true }], ['Tab']]) if (await zatrzymany(key, d)) { klopoty++; console.log(`  klawisz ${key} nie działa w oknie`); }
   // Gdy znika zaznaczony przycisk, klawiatura zostaje w oknie, bo inaczej nie działa Escape
   await stan({ ...bez, numer: 24, czeka: [puka] }); await c.js("document.querySelector('[data-a=czeka]').focus()"); await stan({ ...bez, numer: 25 });
   if (await c.js("return document.activeElement.nodeName") !== 'H2') { klopoty++; console.log('  po zniknięciu przycisku klawiatura jest nigdzie'); }

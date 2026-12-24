@@ -392,6 +392,8 @@
   el.addEventListener('input', (e) => WYBOR[e.target.id || e.target.name]?.(e.target.value));
   el.addEventListener('toggle', (e) => { if (e.target.matches('details') && e.target.isConnected) rozwin = e.target.open; }, true);
   el.addEventListener('keydown', (e) => { if (e.key !== 'Escape') return; if (menu) zwinMenu(true); else if (odpisuje !== null) AKC.nieodpisuj(); else tresc().querySelector('.wroc')?.click(); });
+  // F5 wczytałby okno od nowa razem z zaczętą odpowiedzią, a pozostałe otwierają okienka przeglądarki. Z Altem to polska litera.
+  addEventListener('keydown', (e) => { if (!e.altKey && (/^F[357]$/.test(e.key) || (e.ctrlKey && /^[fghjoprsu]$/i.test(e.key)))) e.preventDefault(); });
   // Każde z tych zdarzeń trzeba zatrzymać, bo inaczej upuszczony plik otworzyłby się zamiast okna
   for (const z of ['dragenter', 'dragover']) document.addEventListener(z, nad);
   document.addEventListener('drop', upuszczone); document.addEventListener('dragleave', (e) => { if (S && !e.relatedTarget) niosa(null); });
