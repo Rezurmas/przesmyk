@@ -6,6 +6,23 @@ use wspolne::styki::BladSieci;
 
 const DROGA: Result<(), BladPlikow> = Err(BladPlikow::Droga(BladSieci::BrakDrogiWprost));
 
+#[cfg(windows)]
+#[tokio::test(flavor = "multi_thread")]
+async fn chwilowo_zajete_zrodlo_nie_przerywa_wysylki() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let f = Folder::nowy("zajete-zrodlo");
+    let plik = f.plik("raport.pdf", losowe(3000));
+    let p = Para::nowa(&f, 1024, vec![plik.clone()]).await;
+    let blokada = fs::File::options().read(true).share_mode(0).open(plik).unwrap();
+    let zwolnij = tokio::spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+        drop(blokada);
+    });
+    let wynik = p.wyslij(&p.lacze()).await;
+    zwolnij.await.unwrap();
+    assert!(wynik.is_ok(), "zajęte źródło przerwało wysyłkę: {wynik:?}");
+}
+
 /// Zerwanie po każdej możliwej liczbie bajtów, także w trakcie domykania, a co drugi raz także restart odbiorcy.
 #[tokio::test(flavor = "multi_thread")]
 async fn przerwanie_w_kazdym_miejscu_wznawia() {
