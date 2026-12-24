@@ -2,12 +2,13 @@
 # Zwykła zmiana nigdzie nie zostawia instalatora, bo pobrałby go każdy, kto ma konto na GitHubie.
 #
 # Wydanie robi się znacznikiem z numerem wersji z Cargo.toml: git tag v0.1.0 && git push origin v0.1.0
-# Ten sam instalator przechodzi wtedy te same próby i dopiero po nich, w osobnym zadaniu, trafia do publicznego wydania.
+# Ten sam instalator przechodzi wtedy te same próby i dopiero po nich, w osobnym zadaniu, trafia do szkicu wydania.
+# Szkic widzi tylko właściciel. Po sprawdzeniu pliku: gh release edit v0.1.0 --draft=false --latest
 name: Instalator
 
 on:
   push:
-    branches: [main, instalator]
+    branches: [main]
     tags: ['v*']
     # Znaczników ta lista nie dotyczy, one ruszają zawsze
     paths: ['instalator/**', 'program/**', 'mcp/**', 'rdzen/**', 'narzedzia/*program*', 'narzedzia/licencje.mjs', 'Cargo.*', '.github/workflows/instalator.yml']
@@ -131,7 +132,7 @@ jobs:
           name: wydanie
 
       # Strona prowadzi do releases/latest/download/Przesmyk-instalator.exe, więc nazwa pliku nie może się zmienić
-      - name: Utwórz publiczne wydanie
+      - name: Utwórz szkic wydania
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -148,4 +149,4 @@ jobs:
 
           Suma SHA256 pliku \`Przesmyk-instalator.exe\`: \`$suma\`
           KONIEC
-          gh release create "$GITHUB_REF_NAME" Przesmyk-instalator.exe Przesmyk-instalator.exe.sha256 --verify-tag --latest --title "Przesmyk $wersja" --notes-file opis.md
+          gh release create "$GITHUB_REF_NAME" Przesmyk-instalator.exe Przesmyk-instalator.exe.sha256 --verify-tag --draft --title "Przesmyk $wersja" --notes-file opis.md
