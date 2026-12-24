@@ -182,5 +182,7 @@
     }
     trwa = false;
   }
+  // Po resecie karty graficznej strona wczytuje się od nowa, a okna stoją tam, gdzie stały
+  klikalna(null, null, false); invoke('pasek', { strona: null });
   listen('ruch', ({ payload }) => dodaj(payload));
 })();

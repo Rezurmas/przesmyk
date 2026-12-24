@@ -106,6 +106,18 @@ const kolej = EKRANY.slice(); await Promise.all(Array.from({ length: 6 }, async 
   await c.js('__zd.pokaz({payload:{sprawa:10,odpisz:false}})');
   if (await c.js("return !!document.querySelector('.tresc:not(.schodzi) #oOdp')")) { klopoty++; console.log('  odpowiedź przeszła do drugiej sprawy'); }
   if (!await c.js("return document.querySelector('.tresc:not(.schodzi)').textContent.includes('Kiedy wysyłka?')")) { klopoty++; console.log('  nie widać drugiej sprawy'); }
+  await c.js('__zd.pokaz({payload:{sprawa:1,odpisz:false}})');
+  if (await c.js("return document.querySelector('.tresc:not(.schodzi) #oOdp')?.value") !== 'Tylko do pierwszej sprawy') { klopoty++; console.log('  zaczęta odpowiedź przepadła'); }
+}
+
+// Odpowiedź bez otwartej rozmowy może tylko poczekać
+{
+  const c = await karta(), odp = sprawa(11, 'odpowiedz', 'Jutro o ósmej.', { osoba: OLA.id, imie: 'Ola', kod: OLA.kod, rozmowa: null });
+  await c.k('Page.addScriptToEvaluateOnNewDocument', { source: UDAWANY({ ...BAZA, rozmowy: [], czeka: [odp] }) });
+  await c.k('Page.navigate', { url: `http://127.0.0.1:${serwer.address().port}/` });
+  for (let i = 0; i < 100 && !(await c.js("return !!document.querySelector('.tresc')").catch(() => false)); i++) await spij(20);
+  await c.js('__zd.pokaz({payload:{sprawa:11,odpisz:false}})');
+  if (!await c.js("const t = document.querySelector('.tresc:not(.schodzi)'); return t.querySelector('[data-a=tak]').disabled && t.textContent.includes('odpowiedź poczeka')")) { klopoty++; console.log('  przy odpowiedzi bez rozmowy stoi zła rada'); }
 }
 
 // Tak ma dotyczyć dokładnie rozmowy widocznej w oknie.
@@ -149,8 +161,9 @@ const kolej = EKRANY.slice(); await Promise.all(Array.from({ length: 6 }, async 
     ${nad('dragover', '.wiersz', 0)};w.push(cisza()&&__kursor==='none');${nad('drop', '.wiersz', 0)};w.push(poszlo()==='[]'&&!__kursor.includes('otwiera'));
     __zd.stan({payload:{...__s,numer:11,ludzie:[{...__s.ludzie[0],lacznosc:'wstrzymano',stop:true}]}});${nad('dragover', '.wiersz')};w.push(cel()===''&&napis().includes('wznów')&&__kursor==='none');${nad('drop', '.wiersz')};w.push(poszlo()==='[]');
     __zd.stan({payload:{...__s,numer:12}});window.chrome={};${nad('drop', '.wiersz')};w.push(document.body.textContent.includes('Nie wiadomo, gdzie te pliki leżą'));
+    ${nad('dragover', '.wiersz')};const bylo=cel()==='2';await new Promise((o)=>setTimeout(o,1200));w.push(bylo&&cisza());
     return w`);
-  ['nie zaznacza osoby pod plikami', 'zaznacza kogoś, choć pliki są obok', 'wysyła upuszczone obok', 'zaznaczenie zostaje po wyjściu z okna', 'nie wysyła upuszczonych na osobę', 'zaznacza osobę pod przeciąganym tekstem', 'wysyła przeciągnięty tekst', 'zaznacza wstrzymaną', 'wysyła do wstrzymanej', 'nie mówi, że się nie udało'].forEach((t, i) => { if (!r[i]) { klopoty++; console.log('  upuszczanie: ' + t); } }); }
+  ['nie zaznacza osoby pod plikami', 'zaznacza kogoś, choć pliki są obok', 'wysyła upuszczone obok', 'zaznaczenie zostaje po wyjściu z okna', 'nie wysyła upuszczonych na osobę', 'zaznacza osobę pod przeciąganym tekstem', 'wysyła przeciągnięty tekst', 'zaznacza wstrzymaną', 'wysyła do wstrzymanej', 'nie mówi, że się nie udało', 'zaznaczenie zostaje, gdy mysz wyjechała po cichu'].forEach((t, i) => { if (!r[i]) { klopoty++; console.log('  upuszczanie: ' + t); } }); }
 
 if (OBRAZKI) { // dwa zbiorcze obrazki zamiast kilkudziesięciu osobnych
   zdjecia.sort((a, b) => EKRANY.findIndex((e) => e[0] === a[0]) - EKRANY.findIndex((e) => e[0] === b[0]));
