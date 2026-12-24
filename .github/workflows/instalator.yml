@@ -1,19 +1,24 @@
-# Składa instalator na czystym Windowsie i sprawdza go: instalacja, aktualizacja, odinstalowanie, także na zwykłym koncie.
-# Gotowego instalatora nigdzie nie zostawia, bo pobrałby go każdy, kto ma konto na GitHubie. Wydanie to osobna decyzja.
+# Składa instalator na czystym Windowsie i sprawdza go: instalacja, aktualizacja, odinstalowanie, także na zwykłym koncie i przez okna.
+# Zwykła zmiana nigdzie nie zostawia instalatora, bo pobrałby go każdy, kto ma konto na GitHubie.
+#
+# Wydanie robi się znacznikiem z numerem wersji z Cargo.toml: git tag v0.1.0 && git push origin v0.1.0
+# Ten sam instalator przechodzi wtedy te same próby i dopiero po nich, w osobnym zadaniu, trafia do publicznego wydania.
 name: Instalator
 
 on:
   push:
     branches: [main, instalator]
+    tags: ['v*']
+    # Znaczników ta lista nie dotyczy, one ruszają zawsze
     paths: ['instalator/**', 'program/**', 'mcp/**', 'rdzen/**', 'narzedzia/*program*', 'narzedzia/licencje.mjs', 'Cargo.*', '.github/workflows/instalator.yml']
   workflow_dispatch:
 
 permissions: {}
 
-# Nowsza zmiana przerywa sprawdzanie starszej
+# Nowsza zmiana przerywa sprawdzanie starszej. Wydania nic nie przerywa.
 concurrency:
   group: instalator-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
 
 jobs:
   instalator:
@@ -31,13 +36,21 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Porównaj znacznik z wersją programu
+        if: github.ref_type == 'tag'
+        run: |
+          $wersja = [regex]::Match((Get-Content Cargo.toml -Raw), '(?m)^version = "([^"]+)"').Groups[1].Value
+          if ($env:GITHUB_REF_NAME -cne "v$wersja") { throw "Znacznik to $env:GITHUB_REF_NAME, a program ma wersję $wersja. Nic nie wydaję." }
+
       # Błąd w skrypcie instalatora wychodzi tutaj, a nie po kwadransie budowania programu
       - name: Złóż instalator z pustych plików
         run: ./instalator/zbuduj.ps1 -Atrapy
         timeout-minutes: 5
 
+      # Wydanie buduje wszystko od zera, prosto ze źródeł
       - name: Przywróć zbudowane biblioteki
         id: biblioteki
+        if: github.ref_type != 'tag'
         uses: actions/cache/restore@v6
         with:
           path: |
@@ -52,7 +65,7 @@ jobs:
         timeout-minutes: 45
 
       - name: Zapamiętaj zbudowane biblioteki
-        if: steps.biblioteki.outputs.cache-hit != 'true'
+        if: github.ref_type != 'tag' && steps.biblioteki.outputs.cache-hit != 'true'
         uses: actions/cache/save@v6
         with:
           path: |
@@ -74,7 +87,6 @@ jobs:
       - name: Przejdź przez okna jak człowiek
         id: okna
         if: ${{ !cancelled() && steps.budowa.outcome == 'success' }}
-        continue-on-error: true
         run: ./instalator/sprawdz.ps1 target/instalator/Przesmyk-instalator.exe -Okna obrazki
         timeout-minutes: 10
 
@@ -85,3 +97,55 @@ jobs:
           name: okna
           path: obrazki
           retention-days: 3
+
+      # Do tego miejsca dochodzi tylko instalator, który przeszedł wszystkie próby
+      - name: Policz sumę do wydania
+        if: github.ref_type == 'tag'
+        run: |
+          $suma = (Get-FileHash target/instalator/Przesmyk-instalator.exe).Hash.ToLower()
+          [IO.File]::WriteAllText("$PWD/target/instalator/Przesmyk-instalator.exe.sha256", "$suma  Przesmyk-instalator.exe`n")
+
+      - name: Przekaż instalator do wydania
+        if: github.ref_type == 'tag'
+        uses: actions/upload-artifact@v7
+        with:
+          name: wydanie
+          path: |
+            target/instalator/Przesmyk-instalator.exe
+            target/instalator/Przesmyk-instalator.exe.sha256
+          if-no-files-found: error
+          retention-days: 1
+
+  wydanie:
+    name: Wydaj
+    needs: instalator
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write # utworzenie wydania, żadne inne zadanie nie może niczego zapisać
+    steps:
+      - name: Weź sprawdzony instalator
+        uses: actions/download-artifact@v8
+        with:
+          name: wydanie
+
+      # Strona prowadzi do releases/latest/download/Przesmyk-instalator.exe, więc nazwa pliku nie może się zmienić
+      - name: Utwórz publiczne wydanie
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          sha256sum --check Przesmyk-instalator.exe.sha256
+          wersja="${GITHUB_REF_NAME#v}"
+          suma="$(cut -d ' ' -f 1 Przesmyk-instalator.exe.sha256)"
+          cat > opis.md <<KONIEC
+          Przesmyk $wersja dla Windows 11.
+
+          Pobierz \`Przesmyk-instalator.exe\` z listy plików poniżej i uruchom go. Program instaluje się tylko na Twoim koncie i nie potrzebuje praw administratora.
+
+          Program nie ma jeszcze podpisu cyfrowego, dlatego Windows może przed nim ostrzec. Kliknij wtedy „Więcej informacji”, a potem „Uruchom mimo to”.
+
+          Suma SHA256 pliku \`Przesmyk-instalator.exe\`: \`$suma\`
+          KONIEC
+          gh release create "$GITHUB_REF_NAME" Przesmyk-instalator.exe Przesmyk-instalator.exe.sha256 --verify-tag --latest --title "Przesmyk $wersja" --notes-file opis.md

@@ -20,6 +20,7 @@ AppPublisher={#Nazwa}
 AppPublisherURL=https://rezurmas.github.io/przesmyk/
 AppSupportURL=https://github.com/Rezurmas/przesmyk/issues
 VersionInfoVersion={#Wersja}
+VersionInfoDescription=Instalator Przesmyku
 UninstallDisplayName={#Nazwa}
 UninstallDisplayIcon={app}\{#Program}
 
@@ -32,9 +33,11 @@ MinVersion=10.0.22000
 CloseApplications=no
 RestartApplications=no
 
+; Są tylko dwie strony z przyciskiem, pierwsza i ostatnia, obie z dużym rysunkiem
+DisableWelcomePage=no
 DisableDirPage=yes
 DisableProgramGroupPage=yes
-DisableReadyMemo=yes
+DisableReadyPage=yes
 ShowLanguageDialog=no
 
 OutputBaseFilename=Przesmyk-instalator
@@ -58,9 +61,9 @@ UninstallAppTitle=Przesmyk
 UninstallAppFullTitle=Odinstalowanie Przesmyku
 WinVersionTooLowError=Przesmyk działa tylko w Windows 11.
 OnlyOnTheseArchitectures=Przesmyk działa tylko na komputerach z 64-bitowym Windows 11.
-WizardReady=Zainstaluj Przesmyk
-ReadyLabel1=Twój Claude zapyta o coś Claude'a drugiej osoby, a odpowiedź wróci do tej samej rozmowy.
-ReadyLabel2b=Program zainstaluje się tylko na Twoim koncie Windows. Nie potrzebuje praw administratora i zajmie około 40 MB.%n%nMożesz go potem odinstalować jak każdy inny, w ustawieniach Windows.
+WelcomeLabel1=Zainstaluj Przesmyk
+WelcomeLabel2=Twój Claude zapyta o coś Claude'a drugiej osoby, a odpowiedź wróci do tej samej rozmowy.%n%nProgram zainstaluje się tylko na Twoim koncie Windows. Nie potrzebuje praw administratora i zajmie około 40 MB.%n%nMożesz go potem odinstalować jak każdy inny, w ustawieniach Windows.
+ClickNext=
 WizardPreparing=Przygotowanie
 PreparingDesc=Zanim pliki trafią na miejsce
 WizardInstalling=Instalowanie
@@ -127,6 +130,15 @@ end;
 procedure OdsunWtyczke;
 begin
   Odsun(ExpandConstant('{app}\{#Wtyczka}'), ExpandConstant('{app}'));
+end;
+
+{ Inno daje tu przycisk „Dalej”, a po nim od razu zaczyna się instalacja. Na ostatniej stronie jedyny przycisk idzie w róg. }
+procedure CurPageChanged(Strona: Integer);
+begin
+  if Strona = wpWelcome then
+    WizardForm.NextButton.Caption := SetupMessage(msgButtonInstall)
+  else if Strona = wpFinished then
+    WizardForm.NextButton.Left := WizardForm.CancelButton.Left;
 end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;

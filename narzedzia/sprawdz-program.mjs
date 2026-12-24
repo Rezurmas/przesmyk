@@ -1,6 +1,6 @@
-// Sprawdza gotowe pliki programu przed spakowaniem, bo w instalatorze są już skompresowane.
+// Sprawdza gotowe pliki: program przed spakowaniem, bo w instalatorze jest już skompresowany, a potem instalator i to, co po nim zostaje.
 // Nie może w nich być śladów po komputerze, na którym powstały, przełącznika z prób ani bibliotek, których nie ma świeży Windows.
-// Uruchamianie: node narzedzia/sprawdz-program.mjs <plik.exe> [następny.exe]
+// Uruchamianie: node narzedzia/sprawdz-program.mjs <plik> [następny plik]
 import { readFileSync } from 'node:fs';
 import { homedir, hostname, userInfo } from 'node:os';
 import { basename, dirname, resolve } from 'node:path';
@@ -17,13 +17,15 @@ for (const [co, wartosc] of [
 /// Nazwy bibliotek z obu tabel importu, zwykłej i opóźnionej.
 function importy(d) {
   const pe = d.readUInt32LE(0x3c), ile = d.readUInt16LE(pe + 6), opt = pe + 24, sekcje = opt + d.readUInt16LE(pe + 20);
+  // Program jest 64-bitowy, a instalator 32-bitowy i ma krótszy nagłówek
+  const tabele = opt + (d.readUInt16LE(opt) === 0x20b ? 112 : 96);
   const plik = (rva) => {
     for (let i = 0; i < ile; i++) { const s = sekcje + 40 * i, va = d.readUInt32LE(s + 12); if (rva >= va && rva < va + Math.max(d.readUInt32LE(s + 8), d.readUInt32LE(s + 16))) return rva - va + d.readUInt32LE(s + 20); }
     throw new Error('uszkodzona tabela importu');
   };
   const nazwy = [];
   for (const [ktora, krok, gdzie] of [[1, 20, 12], [13, 32, 4]]) {
-    const rva = d.readUInt32LE(opt + 112 + 8 * ktora);
+    const rva = d.readUInt32LE(tabele + 8 * ktora);
     for (let p = rva && plik(rva); p && d.readUInt32LE(p + gdzie); p += krok) { const n = plik(d.readUInt32LE(p + gdzie)); nazwy.push(d.toString('latin1', n, d.indexOf(0, n))); }
   }
   return nazwy;
@@ -32,7 +34,7 @@ function importy(d) {
 let zle = 0;
 const blad = (t) => { zle++; console.log('  ŹLE: ' + t); };
 for (const p of process.argv.slice(2)) {
-  const d = readFileSync(p), lib = importy(d);
+  const d = readFileSync(p), lib = d.toString('latin1', 0, 2) === 'MZ' ? importy(d) : [];
   console.log(`${basename(p)}: ${(d.length / 1e6).toFixed(1)} MB, bibliotek Windows: ${lib.length}`);
   for (const l of lib.filter((l) => /^(vcruntime|msvcp|concrt|vcomp|mfc)\d/i.test(l))) blad('świeży Windows nie ma biblioteki ' + l);
   // Wielkość liter bez znaczenia, a szukane napisy mogą leżeć na parzystym albo nieparzystym miejscu
