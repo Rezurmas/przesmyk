@@ -48,8 +48,8 @@ pub fn stan(w: &Widok, pam: &Pamiec, k: &KonfigSilnika, numer: u64) -> Result<St
         }
     }
     let ludzie = osoby.iter().map(|o| czlowiek(w, pam, o, pauza, &paczki)).collect::<Result<_>>()?;
-    // Najpierw kłopoty, przez które coś nie działa, potem reszta
-    let klopot = ["dysk", "zapora", "claude", "wtyczka"].iter().find_map(|id| pam.klopoty.get(*id)).or_else(|| pam.klopoty.values().next());
+    // Od najważniejszego
+    let klopot = ["dysk", "zapora", "claude", "wtyczka"].iter().find_map(|id| pam.klopoty.get(*id));
     Ok(StanOkna {
         numer,
         program: k.wersja.clone(),
@@ -178,6 +178,7 @@ fn czlowiek(w: &Widok, pam: &Pamiec, o: &Osoba, pauza: bool, paczki: &[PaczkaWBa
         kolejka,
         droga,
         limit_mbit: o.limit_mbit,
+        klopot: pam.klopoty.values().find(|k| k.osoba == Some(o.id)).cloned(),
     })
 }
 

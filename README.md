@@ -14,11 +14,11 @@ W próbach na jednym komputerze działa:
 
 - łączenie po kodzie, na przykład „Miedziany Borsuk 4827”, z porównaniem trzech słów,
 - pytania i odpowiedzi między dwoma Claude Code,
+- przesyłanie plików i folderów, z wznawianiem po przerwie,
 - okno programu i koperta, która przelatuje przy brzegu ekranu.
 
 Nie ma jeszcze:
 
-- przesyłania plików,
 - instalatora i aktualizacji,
 - próby całego programu w dwóch prawdziwych domach.
 
@@ -34,7 +34,7 @@ Komputery łączą się wprost, a wszystko między nimi jest szyfrowane. Gdy wpr
 | `rdzen/silnik` | wszystkie decyzje: kolejki, zgody, limity |
 | `rdzen/siec`, `rdzen/spotkanie` | połączenie i pierwsze spotkanie po kodzie |
 | `rdzen/klod`, `mcp` | współpraca z Claude Code |
-| `rdzen/baza`, `rdzen/pliki` | zapis na dysku i przesyłki (jeszcze puste) |
+| `rdzen/baza`, `rdzen/pliki` | zapis na dysku i przesyłanie plików |
 | `proby`, `narzedzia` | próby całej drogi, okna i strony |
 | `strona` | strona z pokazem |
 

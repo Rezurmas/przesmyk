@@ -3,7 +3,7 @@
 use std::{fmt::Write as _, path::PathBuf};
 
 use anyhow::Result;
-use baza::{Osoba, Pytanie, StanPytania, WynikPytania};
+use baza::{Osoba, Pytanie, StanPaczki, StanPytania, WynikPytania};
 use wspolne::{
     Nr,
     kod::{Kod, bez_ogonkow},
@@ -23,6 +23,8 @@ use crate::{
 const BEZ_KLIKNIECIA: usize = 4000;
 /// Tyle znaków listów naraz oddaje jedno wywołanie, żeby wynik zmieścił się w rozmowie.
 const NARAZ_ZNAKOW: usize = 40_000;
+/// Tyle skończonych plików wymienia stan rozmowy.
+const OSTATNICH: usize = 10;
 
 /// Wywołanie narzędzia, już po sprawdzeniu argumentów i rozwinięciu ścieżek.
 pub struct Uzycie {
@@ -492,6 +494,22 @@ impl Kontekst<'_> {
         }
         if cudzych > 0 {
             writeln!(t, "Poza tą rozmową w drodze: {}.", teksty::plikow(cudzych))?;
+        }
+        let skonczone = self.w.skonczone_paczki(sesja)?;
+        for (i, p) in skonczone.iter().take(OSTATNICH).enumerate() {
+            if i == 0 {
+                t.push_str("Skończone pliki, od najnowszego:\n");
+            }
+            let co = match p.stan {
+                StanPaczki::Gotowa => "dotarł cały",
+                StanPaczki::Odrzucona => "nie został przyjęty",
+                StanPaczki::Wygasla => "nie dotarł przez 7 dni",
+                _ => "nie został wysłany",
+            };
+            writeln!(t, "- plik {} „{}” ({}): {co}", teksty::numer(&p.co.nr), p.co.nazwa, self.osoba(p.osoba)?.imie)?;
+        }
+        if skonczone.len() > OSTATNICH {
+            writeln!(t, "Starszych już nie wymieniam: {}.", skonczone.len() - OSTATNICH)?;
         }
         self.powiedz(id, t.trim_end().to_owned());
         Ok(())

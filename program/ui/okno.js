@@ -77,6 +77,7 @@
   const znakSprawy = (s, px) => s.kod ? wyc(s.kod, px) : h`<span class="wyc" data-ikona="${px}" aria-hidden="true"></span>`;
   const wroc = (t, a = 'start') => h`<button type="button" class="wroc" data-a="${a}">${WSTECZ}${t}</button>`;
   const baner = (t, a, n) => h`<p class="baner"><span>${t}</span>${a && h`<button type="button" class="b3" data-a="${a}">${n}</button>`}</p>`;
+  const klopot = (k) => k && h`<p class="baner"><span>${k.tekst}</span>${k.przycisk && h`<button type="button" class="b3" data-a="klopot" data-id="${k.id}">${k.przycisk}</button>`}</p>`;
   const wybor = (nazwa, k, jest, n, o) => h`<label class="wybor"><input type="radio" name="${nazwa}" value="${k}" ${jest ? 'checked' : ''}><span><b>${n}</b><small>${o}</small></span></label>`;
   const przel = (a, jest, n, o) => h`<label class="przel"><input type="checkbox" role="switch" data-a="${a}" ${jest ? 'checked' : ''}><span>${n}<small>${o}</small></span></label>`;
   const opcja = (v, t, jest) => h`<option value="${v}" ${jest ? 'selected' : ''}>${t}</option>`;
@@ -111,7 +112,8 @@
   function klopoty() {
     if (S.pauza) return baner('Wszystkie połączenia wstrzymane.', 'pauza', 'Wznów');
     if (bezSieci) return baner('Brak internetu. Połączę się, gdy wróci.');
-    if (S.klopot) return baner(S.klopot.tekst, S.klopot.przycisk && 'klopot', S.klopot.przycisk);
+    const k = S.klopot || S.ludzie.map((o) => o.klopot).find(Boolean);
+    if (k) return klopot(k);
     return S.wtyczka !== 'jest' && baner(S.wtyczka === 'trwa' ? 'Rozmawiam z Claude Code.' : 'Claude nie zna jeszcze Przesmyku.', S.wtyczka !== 'trwa' && 'wtyczka', 'Dodaj');
   }
   function pole() { // to, co pod polem z kodem
@@ -168,7 +170,7 @@
     osoba: () => { const o = ten(), stoi = o.lacznosc === 'wstrzymano', jest = o.lacznosc === 'polaczono', d = o.droga; return h`${wroc('Znajomi')}
       <section class="kto">${wyc(o.kod, 76)}<div>${kto(o.imie)}<p>${o.kod}</p><p class="stan"><span class="${jest ? 'ok' : ''}">${DUZA(LACZNOSC[o.lacznosc])}</span>${!stoi && h`<button type="button" class="b3" data-a="wstrzymaj" aria-label="Wstrzymaj połączenie">Wstrzymaj</button>`}</p></div></section>
       ${S.pauza ? baner('Wszystkie połączenia wstrzymane.', 'pauza', 'Wznów') : o.stop && baner('Nic nie wejdzie ani nie wyjdzie.', 'wstrzymaj', 'Wznów')}
-      <section class="pliki"><div><button type="button" class="b1" data-a="plik" ${stoi ? 'disabled' : ''}>Wyślij plik</button><button type="button" class="b3" data-a="caly" ${stoi ? 'disabled' : ''}>Cały folder</button></div>${kolejka(o)}</section>
+      <section class="pliki"><div><button type="button" class="b1" data-a="plik" ${stoi ? 'disabled' : ''}>Wyślij plik</button><button type="button" class="b3" data-a="caly" ${stoi ? 'disabled' : ''}>Cały folder</button><button type="button" class="b3" data-a="odebrane" aria-label="Pokaż odebrane pliki">Odebrane</button></div>${klopot(o.klopot)}${kolejka(o)}</section>
       <fieldset class="zgody"><legend>Gdy przyjdzie pytanie</legend>${TRYBY.map(([k, n]) => h`<label><input type="radio" name="oTryb2" value="${k}" ${o.tryb === k ? 'checked' : ''}>${n}</label>`)}${o.tryb === 'sam' && h`<div class="folderek">${folder(o.folder)}${!o.folder && h`<p>Dopóki go nie wybierzesz, pytania czekają na Ciebie.</p>`}</div>`}</fieldset>
       ${przel('czyta', o.czyta, 'Mój Claude od razu czyta odpowiedzi', 'Gdy wyłączone, czekają na Twoją zgodę')}
       ${przel('wpuszcza', o.wpuszcza, 'Pliki wchodzą bez pytania', 'Do 5 GB na dobę, większe czekają na zgodę')}
@@ -305,14 +307,14 @@
     },
     zapro: zMenu(() => rob('kopiuj_zaproszenie')), pauzaMenu: zMenu(pauza), pauza, zakoncz: zMenu(() => rob('zakoncz')), ustawienia: () => { if (!S.laczenie) idz('ustawienia'); else zwinMenu(true); },
     wtyczka: () => { if (S.wtyczka === 'jest') { zwinMenu(true); rob('odlacz_wtyczke'); } else if (!S.laczenie) idz('wtyczka'); }, dodaj: () => rob('dodaj_wtyczke'), szukaj: () => rob('szukaj_claude'),
-    ukryj: () => zlec('ukryj_okno'), uwaga: () => { uwaga = ''; rysuj(); }, klopot: () => rob('klopot', { id: S.klopot.id }),
+    ukryj: () => zlec('ukryj_okno'), uwaga: () => { uwaga = ''; rysuj(); }, klopot: (b) => rob('klopot', { id: b.dataset.id }),
     kopiuj: async () => { const x = await zlec('kopiuj_kod'); if (x.blad) { wynik(x); return; } skopiowany = true; rysuj(); clearTimeout(czasKopii); czasKopii = setTimeout(() => { skopiowany = false; rysuj(); }, 1800); },
     start: () => idz('glowny'), osoba: (b) => { osoba = +b.dataset.id; idz('osoba'); }, czeka: () => idz('czeka'), sprawa: (b) => { sprawa = +b.dataset.id; idz('sprawa'); },
     podp: (b) => { wpis = b.dataset.t; const i = el.querySelector('#oKod'); i.value = wpis; i.focus(); podpowiedz(); },
     przerwij: () => rob('przerwij_laczenie'), zapukaj: () => rob('zapukaj_jeszcze_raz'), tosamo: () => rob('zgadza'), inne: () => rob('rozni_sie'),
     popraw: async () => { wpis = S.laczenie.kod; await rob('przerwij_laczenie'); podpowiedz(); const i = el.querySelector('#oKod'); if (i) { i.focus(); i.select(); } },
     tak: () => rob('tak', { sprawa }), nie: () => rob('nie', { sprawa }), odpisz: () => { odpisuje = ''; rysuj(); skup('#oOdp'); }, nieodpisuj: () => { odpisuje = null; rysuj(); skup('[data-a=odpisz]'); },
-    plik: () => rob('wyslij_plik', { osoba, folder: false }), caly: () => rob('wyslij_plik', { osoba, folder: true }), wycofaj: (b) => rob('wycofaj', { nr: JSON.parse(b.dataset.nr) }),
+    plik: () => rob('wyslij_plik', { osoba, folder: false }), caly: () => rob('wyslij_plik', { osoba, folder: true }), odebrane: () => rob('odebrane', { osoba }), wycofaj: (b) => rob('wycofaj', { nr: JSON.parse(b.dataset.nr) }),
     folder: () => rob('wybierz_folder', { osoba: S.laczenie ? null : osoba }), wstrzymaj: () => rob('wstrzymaj', { osoba, tak: !ten().stop }),
     czyta: (b) => rob('czyta', { osoba, tak: b.checked }), wpuszcza: (b) => rob('wpuszcza', { osoba, tak: b.checked }), autostart: (b) => rob('autostart', { tak: b.checked }), nowi: (b) => rob('nowi', { tak: b.checked }),
     port: () => rob('otworz_port'), usun: () => idz('usun'), zostaw: () => idz('osoba'), usunTak: () => rob('usun', { osoba }),

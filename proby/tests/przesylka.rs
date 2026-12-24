@@ -69,6 +69,8 @@ async fn plik_i_folder_dochodza_do_drugiego_programu() {
     fs::create_dir_all(f.join("zdjęcia/puste")).unwrap();
     fs::write(f.join("zdjęcia/z wakacji/morze.jpg"), losowe(700_000)).unwrap();
     fs::write(f.join("raport.pdf"), losowe(9_000_000)).unwrap();
+    let odebrane = Polecenie::Odebrane { osoba: b.stan().ludzie[0].id };
+    assert!(b.zrob(odebrane.clone()).await.info.is_some(), "nie ma jeszcze czego pokazać");
     let (t, przekaznik) = (Instant::now(), s.przez_przekaznik());
     wyslij(&a, vec![f.join("zdjęcia"), f.join("raport.pdf")]).await;
     let cel = od_oli(&b);
@@ -80,6 +82,7 @@ async fn plik_i_folder_dochodza_do_drugiego_programu() {
     // Obie strony wiedzą, że to już koniec, i nic po sobie nie zostawiają.
     tokio::join!(a.az("nic nie wisi", |s| w_drodze(s) == 0), b.az("nic nie wisi", |s| w_drodze(s) == 0));
     assert_eq!(fs::read_dir(&cel).unwrap().count(), 2);
+    assert_eq!(b.zrob(odebrane).await.info, None, "folder się otwiera");
     let przekaznik = s.przez_przekaznik() - przekaznik;
     println!("przez przekaźnik: {przekaznik} B, a wcześniej {} B", s.przez_przekaznik() - przekaznik);
     assert!(s.przez_przekaznik() > przekaznik, "licznik przekaźnika stoi, więc nic nie mówi");

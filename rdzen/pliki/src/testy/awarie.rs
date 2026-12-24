@@ -35,7 +35,7 @@ async fn przerwanie_w_kazdym_miejscu_wznawia() {
             if po % 2 == 0 {
                 p.odbiorca_wstaje(&f, ustawienia(1024)).await.unwrap();
             }
-            p.wyslij(&p.lacze()).await.unwrap();
+            p.wyslij(&p.lacze()).await.unwrap_or_else(|e| panic!("po {po} B drugi raz: {e:?}"));
             let gdzie = p.b.odebrana().await;
             assert_eq!(gdzie, ["zdjęcia", "raport.pdf"].map(|n| p.cel.join(n)), "po {po} B");
             assert_eq!((drzewo(&gdzie[0]), fs::read(&gdzie[1]).unwrap()), ma_byc, "po {po} B");
@@ -213,6 +213,33 @@ async fn dwie_przesylki_nie_zjedza_tego_samego_miejsca() {
     // Pierwsza jest już na dysku, więc jej rezerwacja wróciła do puli.
     b.p.przyjmij(a.ja, paczki[1].clone(), cel).await.unwrap();
     a.p.wyslij(paczki[1].nr, Lacze::nowe(b.dyn_(), a.ja)).await.unwrap();
+}
+
+/// Bez udawania: ile zostało, mówi Windows. Zapas 200 MB z każdej strony, bo inne programy też piszą.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "na chwilę zajmuje 1,2 GB na dysku"]
+async fn prawdziwy_dysk_zostaje_z_zapasem() {
+    const MB: u64 = 1_000_000;
+    let f = Folder::nowy("prawdziwy-dysk");
+    let duzy = f.plik("nagranie.bin", losowe(400 * MB as usize));
+    let a = Strona::nowa(&f, "stan-a", 4 << 20);
+    let zostaw = crate::windows::wolne(&f.0).unwrap() - 600 * MB;
+    let m = Miejsce::nowe(zostaw, Arc::new(crate::windows::wolne));
+    let (b, _zdarzenia) = uruchom_z(f.0.join("stan-b"), m, ustawienia(4 << 20)).unwrap();
+    let (b, cel) = (Arc::new(b), f.0.join("pobrane"));
+    let mut paczki = vec![];
+    for _ in 0..2 {
+        let nr = Nr::losowy();
+        paczki.push(zapowiedz(nr, &a.p.spisz(nr, vec![duzy.clone()]).await.unwrap()));
+    }
+    b.przyjmij(a.ja, paczki[0].clone(), cel.clone()).await.unwrap();
+    assert_eq!(b.przyjmij(a.ja, paczki[1].clone(), cel.clone()).await, Err(BladPlikow::BrakMiejsca), "obiecane pierwszej");
+    a.p.wyslij(paczki[0].nr, Lacze::nowe(b.clone(), a.ja)).await.unwrap();
+    assert_eq!(b.przyjmij(a.ja, paczki[1].clone(), cel.clone()).await, Err(BladPlikow::BrakMiejsca), "zajęte przez pierwszą");
+    fs::remove_file(cel.join("nagranie.bin")).unwrap();
+    b.przyjmij(a.ja, paczki[1].clone(), cel.clone()).await.unwrap();
+    a.p.wyslij(paczki[1].nr, Lacze::nowe(b, a.ja)).await.unwrap();
+    assert_eq!(fs::metadata(cel.join("nagranie.bin")).unwrap().len(), 400 * MB);
 }
 
 #[tokio::test(flavor = "multi_thread")]

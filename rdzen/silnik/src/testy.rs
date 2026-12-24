@@ -1259,6 +1259,39 @@ async fn plik_czeka_na_droge_wprost() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn wiadomo_jak_skonczyl_sie_plik() {
+    let mut s = Swiat::nowy().await;
+    s.otworz("a").await;
+    for i in 0..12 {
+        let nazwa = format!("plan{i}.txt");
+        let co = Co::WyslijPlik { komu: "ola".into(), plik: format!(r"C:\projekty\sklep\{nazwa}").into(), poza: false };
+        assert!(s.uzyj_teraz("a", co).await.contains("w kolejce"));
+        let l = s.wyslano("zapowiedź", |t| matches!(t, Tresc::Paczka(p) if p.nazwa == nazwa)).await;
+        let d = if i == 11 { DecyzjaPaczki::Odrzucona } else { DecyzjaPaczki::Przyjeta };
+        s.list(OLA, Nr::losowy(), i, Tresc::DecyzjaPaczki { paczka: l.nr, decyzja: d }).await.unwrap();
+        s.az("koniec przesyłki", |s| s.ludzie[0].kolejka.is_empty()).await;
+    }
+    let st = s.az("odmowa przy osobie", |s| s.ludzie[0].klopot.is_some()).await;
+    let k = st.ludzie[0].klopot.clone().unwrap();
+    assert_eq!(k.tekst, "„plan11.txt” nie dotrze do: Ola. Druga osoba tego nie przyjęła.");
+    assert!(k.przycisk.is_some() && st.klopot.is_none() && st.ludzie[1].klopot.is_none());
+    s.zrob(Polecenie::Klopot { id: k.id }).await;
+    s.az("zdanie zamknięte", |s| s.ludzie[0].klopot.is_none()).await;
+
+    let t = s.uzyj_teraz("a", Co::Stan).await;
+    assert!(t.contains("niczego w drodze") && t.contains("„plan11.txt” (Ola): nie został przyjęty"), "{t}");
+    assert!(t.contains("„plan2.txt” (Ola): dotarł cały") && !t.contains("„plan1.txt”") && t.ends_with("nie wymieniam: 2."), "{t}");
+    assert!(!s.uzyj_teraz("b", Co::Stan).await.contains("plan"), "cudza rozmowa");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn odebrane_dopiero_gdy_cos_przyszlo() {
+    let s = Swiat::nowy().await;
+    assert_eq!(s.zrob(Polecenie::Odebrane { osoba: O }).await.info.as_deref(), Some("Nic jeszcze nie przyszło."));
+    assert!(s.zrob(Polecenie::Odebrane { osoba: 99 }).await.info.unwrap().contains("nie ma już na liście"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn cudzy_numer_paczki_niczego_nie_zmienia() {
     let mut s = Swiat::nowy().await;
     s.s.wybrano_pliki(O, vec![r"C:\film.mp4".into()]).await;

@@ -12,6 +12,7 @@ use wspolne::{
 };
 
 use crate::{
+    DoSystemu,
     kontekst::{Kontekst, TrescSprawy},
     pamiec::{WLocie, nazwa_folderu},
     skutek::{Budzik, Skutek},
@@ -101,7 +102,7 @@ impl Kontekst<'_> {
                 self.w.stan_paczki(nr, StanPaczki::Leci)?;
                 self.zrob(Skutek::WyslijPaczke { nr: *nr, komu: o.klucz });
             }
-            DecyzjaPaczki::Odrzucona => return self.paczka_przepadla(nr, StanPaczki::Odrzucona, "Druga osoba jej nie przyjęła."),
+            DecyzjaPaczki::Odrzucona => return self.paczka_przepadla(nr, StanPaczki::Odrzucona, "Druga osoba tego nie przyjęła."),
             DecyzjaPaczki::ZlySpis => {
                 return self.paczka_przepadla(nr, StanPaczki::Odrzucona, "Ma za dużo plików albo nazwy, których nie da się zapisać.");
             }
@@ -133,7 +134,8 @@ impl Kontekst<'_> {
         self.w.stan_paczki(nr, stan)?;
         self.w.usun_wychodzacy(nr)?;
         self.zrob(Skutek::PorzucPaczke(*nr));
-        let zdanie = format!("Plik „{}”: {}", teksty::skroc(&p.co.nazwa, 60), male(dlaczego));
+        let nazwa = teksty::skroc(&p.co.nazwa, 60);
+        let zdanie = format!("„{nazwa}”: {}", male(dlaczego));
         let pytanie = match p.co.do_pytania {
             Some(n) => self.w.pytanie(Kierunek::Do, p.osoba, &n)?,
             None => None,
@@ -154,7 +156,10 @@ impl Kontekst<'_> {
                 self.zrob(Skutek::Sprawa(id));
             }
             Some(_) => {}
-            None => self.zrob(Skutek::Klopot(Klopot { tekst: zdanie, przycisk: None, id: format!("plik {nr}") })),
+            None => {
+                let tekst = format!("„{nazwa}” nie dotrze do: {}. {dlaczego}", self.osoba(p.osoba)?.imie);
+                self.zrob(Skutek::Klopot(Klopot::do_zamkniecia(format!("plik {nr}"), Some(p.osoba), tekst)));
+            }
         }
         Ok(())
     }
@@ -367,6 +372,15 @@ impl Watek {
         self.pam.paczki.entry(nr).or_default().zadanie = Some(z);
     }
 
+    /// Folder powstaje z pierwszym plikiem, a pustego nie ma po co pokazywać.
+    pub(crate) fn pokaz_odebrane(&mut self, osoba: i64) -> Wynik {
+        match self.transakcja(|k| Ok(k.w.osoba(osoba)?.map(|o| k.folder_osoby(&o)))) {
+            Some(Some(f)) if f.is_dir() => self.system(DoSystemu::PokazFolder(f)),
+            Some(Some(_)) => Wynik { info: Some("Nic jeszcze nie przyszło.".into()), ..Default::default() },
+            _ => nieaktualne(),
+        }
+    }
+
     /// Kolejna próba paczki, która stanęła w drodze.
     pub(crate) fn pchnij_paczke(&mut self, nr: Nr) {
         let w = self.baza.widok();
@@ -429,7 +443,9 @@ impl Watek {
             ZdarzeniePlikow::Sprawdzam { nr } => self.pam.paczki.entry(nr).or_default().sprawdza = true,
             ZdarzeniePlikow::OdNowa { nr, powod } => {
                 self.pam.paczki.entry(nr).or_default().zrobione = 0;
-                self.wykonaj(Skutek::Klopot(Klopot { tekst: powod, przycisk: None, id: format!("plik {nr}") }));
+                if let Ok(Some(p)) = self.baza.widok().paczka(&nr) {
+                    self.wykonaj(Skutek::Klopot(Klopot::do_zamkniecia(format!("plik {nr}"), Some(p.osoba), powod)));
+                }
             }
             ZdarzeniePlikow::Odebrana { nr, gdzie } => {
                 self.transakcja(|k| k.odebrana(&nr, &gdzie));

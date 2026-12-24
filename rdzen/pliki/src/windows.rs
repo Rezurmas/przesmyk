@@ -189,6 +189,11 @@ mod testy {
     }
 
     #[test]
+    fn windows_przyjmuje_prosbe_o_czuwanie() {
+        assert!(Czuwanie::nowe().is_some());
+    }
+
+    #[test]
     fn przeniesienie_nie_nadpisuje() {
         let f = std::env::temp_dir().join(format!("przesmyk-przenies-{}", wspolne::Nr::losowy()));
         std::fs::create_dir_all(&f).unwrap();

@@ -99,6 +99,7 @@ pub enum DoSystemu {
     PokazOkno { sprawa: Option<i64>, odpisz: bool },
     WybierzFolder { osoba: Option<i64> },
     WybierzPliki { osoba: i64, folder: bool },
+    PokazFolder(PathBuf),
     Kopiuj(String),
     Autostart(bool),
     UkryjOkno,

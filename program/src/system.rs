@@ -1,12 +1,17 @@
 //! Drobiazgi, o które prosi silnik, a które umie tylko Windows: schowek, okna wyboru i start razem z komputerem.
 
-use std::{io, path::PathBuf};
+use std::{
+    io,
+    path::{Path, PathBuf},
+    ptr::{null, null_mut},
+};
 
 use anyhow::{Context, Result};
 use tauri::WebviewWindow;
 use windows_sys::Win32::{
     Foundation::{ERROR_FILE_NOT_FOUND, ERROR_SUCCESS},
     System::Registry::{HKEY_CURRENT_USER, REG_SZ, RegDeleteKeyValueW, RegSetKeyValueW},
+    UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWNORMAL},
 };
 
 /// Z tym słowem uruchamia nas Windows po zalogowaniu. Okno zostaje wtedy schowane.
@@ -23,6 +28,16 @@ pub fn wybierz_folder(okno: &WebviewWindow, tytul: &str) -> Option<PathBuf> {
 
 pub fn wybierz_pliki(okno: &WebviewWindow, tytul: &str) -> Vec<PathBuf> {
     rfd::FileDialog::new().set_parent(okno).set_title(tytul).pick_files().unwrap_or_default()
+}
+
+/// Otwiera folder w programie, którego ktoś do tego używa. Wołać z wątku, który może poczekać.
+pub fn pokaz_folder(folder: &Path) -> Result<()> {
+    // Ukośnik na końcu mówi, że to folder. Bez niego Windows uruchomiłby leżący obok program o tej samej nazwie.
+    let sciezka = szeroki(&format!(r"{}\", folder.display()));
+    // SAFETY: tekst kończy się zerem i żyje do końca wywołania, a puste wskaźniki są tu dozwolone.
+    let kod = unsafe { ShellExecuteW(null_mut(), null(), sciezka.as_ptr(), null(), null(), SW_SHOWNORMAL) } as usize;
+    anyhow::ensure!(kod > 32, "Windows oddał kod {kod}");
+    Ok(())
 }
 
 /// Gdy okna jeszcze nie ma, bo program nie wystartował.

@@ -136,7 +136,7 @@ impl Kontekst<'_> {
             Err(e) => {
                 if e == BladKlod::Limit {
                     let tekst = "Skończył się Twój limit Claude'a. Pytania poczekają na Ciebie.".to_owned();
-                    self.zrob(Skutek::Klopot(Klopot { tekst, przycisk: None, id: "claude".into() }));
+                    self.zrob(Skutek::Klopot(Klopot::programu("claude", tekst)));
                 }
                 self.na_karte(&p, &e.to_string())?;
                 self.postep(&p, UOdbiorcy::CzekaNaZgode)

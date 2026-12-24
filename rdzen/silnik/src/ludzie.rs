@@ -138,7 +138,7 @@ impl Watek {
             ZdarzenieSieci::Pukanie(s) => self.ktos_puka(s),
             ZdarzenieSieci::Zapora => {
                 let tekst = "Zapora systemu Windows nie wpuszcza połączeń do Przesmyku. Listy działają, ale pliki mogą nie ruszyć.".to_owned();
-                self.wykonaj(Skutek::Klopot(Klopot { tekst, przycisk: None, id: "zapora".into() }));
+                self.wykonaj(Skutek::Klopot(Klopot::do_zamkniecia("zapora".into(), None, tekst)));
             }
         }
     }
@@ -472,6 +472,7 @@ impl Watek {
                 w
             }
             Polecenie::WyslijPlik { osoba, folder } => self.system(DoSystemu::WybierzPliki { osoba, folder }),
+            Polecenie::Odebrane { osoba } => self.pokaz_odebrane(osoba),
             Polecenie::Wycofaj { nr } => self.transakcja(|k| k.wycofaj(nr)).unwrap_or_else(nie_zapisane),
 
             Polecenie::Tak { sprawa } => self.klikniecie(sprawa, true),
@@ -539,7 +540,7 @@ impl Watek {
         self.odpowiedz_oknu(odp, w);
     }
 
-    fn system(&mut self, d: DoSystemu) -> Wynik {
+    pub(crate) fn system(&mut self, d: DoSystemu) -> Wynik {
         self.wykonaj(Skutek::System(d));
         Wynik::default()
     }

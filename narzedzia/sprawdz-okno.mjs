@@ -19,9 +19,10 @@ await new Promise((ok) => serwer.once('listening', ok));
 // ---------- udawany stan ----------
 const ZLE = '<img src=x class=zlosliwe onerror=alert(1)>', DLUGIE = 'Bartłomiej Wspaniały z Trzeciego Piętra';
 const T = Date.now(), nr = (n) => ({ czas: T, los: n });
-const czlowiek = (id, imie, kod, reszta) => ({ id, imie, kod, lacznosc: 'polaczono', stop: false, tryb: 'ja', folder: null, czyta: true, wpuszcza: true, strona: 'prawa', kolejka: [], droga: { wprost: true, ms: 18, mb_s: 37.2, rada: null }, limit_mbit: null, ...reszta });
+const czlowiek = (id, imie, kod, reszta) => ({ id, imie, kod, lacznosc: 'polaczono', stop: false, tryb: 'ja', folder: null, czyta: true, wpuszcza: true, strona: 'prawa', kolejka: [], droga: { wprost: true, ms: 18, mb_s: 37.2, rada: null }, limit_mbit: null, klopot: null, ...reszta });
 const OLA = czlowiek(1, 'Ola', 'Srebrna Czapla 5520', { lacznosc: 'poza', droga: null, kolejka: [{ nr: nr(1), co: 'list', kierunek: 'do', nazwa: '', bajty: 900, zrobione: 0, mb_s: null, zostalo_s: null, stan: 'czeka_na_osobe', kiedy: T - 36e5 }] });
 const BARTEK = czlowiek(2, 'Bartek', 'Nocna Wydra 1193');
+const ODMOWA = { tekst: '„umowa-najmu-lokalu.pdf” nie dotrze do: Bartek. Druga osoba tego nie przyjęła.', osoba: 2, przycisk: 'Rozumiem', id: 'plik 5' };
 const PLIKI = [['nagranie-sklep.mp4', 184e7, 754e6, 'leci', 37.2, 30], ['zdjecia-polki.zip', 24e7, 0, 'w_kolejce'], [ZLE, 1200, 0, 'czeka_na_zgode']].map(([nazwa, bajty, zrobione, stan, mb_s = null, zostalo_s = null], i) => ({ nr: nr(i + 5), co: 'plik', kierunek: 'do', nazwa, bajty, zrobione, mb_s, zostalo_s, stan, kiedy: T }));
 const sprawa = (id, typ, tekst, reszta) => ({ id, typ, osoba: 2, imie: 'Bartek', kod: BARTEK.kod, kiedy: T - id * 9e5, tekst, pod: null, rozmowa: null, zalaczniki: [], gotowa: true, ...reszta });
 const SPRAWY = [
@@ -42,7 +43,7 @@ const EKRANY = [
   ['plik', { czeka: SPRAWY }, klik('czeka'), klik('sprawa', 1)], ['pukanie', { czeka: SPRAWY }, klik('czeka'), klik('sprawa', 2)], ['zlosliwa', { czeka: SPRAWY }, klik('czeka'), klik('sprawa', 3)],
   ['szukam', laczenie('szukam')], ['puka', laczenie('puka')], ['parowanie', laczenie('parowanie')], ['parowanie-moje', laczenie('parowanie', { moje: true })], ...['rozne', 'niema', 'cisza', 'limit', 'zerwane'].map((p) => ['stop-' + p, laczenie('stop', { powod: p })]),
   ['imie', laczenie('imie')], ['imie-to-samo', laczenie('imie'), pisz('oImie', 'bartek')], ['tryb', laczenie('tryb')], ['tryb-sam', laczenie('tryb', { tryb: 'sam', folder: 'sklep-z-herbata' })],
-  ['osoba', { ludzie: [{ ...BARTEK, tryb: 'sam', folder: 'sklep-z-herbata' }] }, klik('osoba')], ['osoba-pliki', { ludzie: [{ ...BARTEK, imie: DLUGIE, kolejka: PLIKI }] }, klik('osoba'), "document.querySelector('details').open=true"], ['osoba-posrednio', { ludzie: [{ ...BARTEK, droga: { wprost: false, ms: 263, mb_s: null, rada: 'Pomaga wyłączenie VPN-u po obu stronach.' } }] }, klik('osoba'), "document.querySelector('details').open=true"], ['usun', {}, klik('osoba'), klik('usun')],
+  ['osoba', { ludzie: [{ ...BARTEK, tryb: 'sam', folder: 'sklep-z-herbata' }] }, klik('osoba')], ['osoba-pliki', { ludzie: [{ ...BARTEK, imie: DLUGIE, kolejka: PLIKI }] }, klik('osoba'), "document.querySelector('details').open=true"], ['osoba-posrednio', { ludzie: [{ ...BARTEK, droga: { wprost: false, ms: 263, mb_s: null, rada: 'Pomaga wyłączenie VPN-u po obu stronach.' } }] }, klik('osoba'), "document.querySelector('details').open=true"], ['osoba-odmowa', { ludzie: [{ ...BARTEK, kolejka: PLIKI.slice(0, 1), klopot: ODMOWA }] }, klik('osoba')], ['glowny-odmowa', { ludzie: [{ ...BARTEK, klopot: ODMOWA }, OLA] }], ['usun', {}, klik('osoba'), klik('usun')],
   ['menu', { pauza: true }, "document.querySelector('[data-a=menu]').click()"], ['ustawienia', {}, "document.querySelector('[data-a=menu]').click()", "document.querySelector('.menu [data-a=ustawienia]').click()", klik('historia')],
 ];
 // ---------- przeglądarka ----------
@@ -65,6 +66,7 @@ const SPRAWDZ = `const zle=[],t=document.querySelector('.tresc:not(.schodzi)'),W
   if(document.querySelector('.zlosliwe'))zle.push('cudzy tekst wszedł jako kod strony');
   if(document.documentElement.scrollWidth>W||t.scrollWidth>t.clientWidth)zle.push('wystaje w bok');
   for(const e of document.querySelectorAll('.okno button,.okno input,.okno select')){const r=e.getBoundingClientRect();if(!r.width)continue;if(r.left<-1||r.right>W+1)zle.push('poza oknem: '+(e.textContent||e.id));if(e.tagName==='BUTTON'&&e.scrollWidth>e.clientWidth+1&&!e.matches('.wiersz,.czekaRzad'))zle.push('ucięty napis: '+e.textContent)}
+  for(const e of t.querySelectorAll('.baner,button'))if(e.scrollHeight>e.clientHeight+2)zle.push('tekst wystaje ze swojego pola: '+e.textContent.slice(0,60));
   const d=t.querySelector('.decyzja,.odpis');if(d&&d.getBoundingClientRect().bottom>H+1)zle.push('przyciski decyzji pod dolną krawędzią');
   for(const e of t.querySelectorAll('h2'))if(!e.textContent.trim())zle.push('pusty nagłówek');
   for(const e of t.querySelectorAll('[data-znak]'))if(!e.firstChild)zle.push('brak wycinanki');

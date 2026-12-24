@@ -126,7 +126,35 @@ async fn proba(w: &Arc<Wnetrze>, nr: Nr, zr: &Arc<Zrodlo>, kanal: &Arc<dyn Kanal
             }
         }
     });
+    match rozmowa(w, zr, kanal, naglowek, &mut pisz, &mut wiadomosci).await {
+        // Odbiorca zamyka strumienie zaraz po swoim ostatnim słowie, więc nasz zapis mógł paść, zanim je odczytaliśmy
+        Err(Odczyt::Blad(b @ BladPlikow::Droga(_))) => {
+            timeout(w.ust.naglowek, ostatnie_slowo(&mut wiadomosci)).await.ok().flatten().unwrap_or(Err(b.into()))
+        }
+        wynik => wynik,
+    }
+}
 
+async fn ostatnie_slowo(wiadomosci: &mut mpsc::Receiver<OdOdbiorcy>) -> Option<Result<(), Odczyt>> {
+    loop {
+        match wiadomosci.recv().await? {
+            OdOdbiorcy::Cala => return Some(Ok(())),
+            OdOdbiorcy::Nieznana => return Some(Err(BladPlikow::Nieznana.into())),
+            OdOdbiorcy::ZlySpis => return Some(Err(BladPlikow::ZlySpis.into())),
+            _ => {}
+        }
+    }
+}
+
+async fn rozmowa(
+    w: &Arc<Wnetrze>,
+    zr: &Arc<Zrodlo>,
+    kanal: &Arc<dyn Kanal>,
+    naglowek: Naglowek,
+    pisz: &mut (impl AsyncWriteExt + Unpin),
+    wiadomosci: &mut mpsc::Receiver<OdOdbiorcy>,
+) -> Result<(), Odczyt> {
+    let nr = naglowek.nr;
     let kolejka = Arc::new(Kolejka::default());
     let mut pracownicy: JoinSet<Result<(), Odczyt>> = JoinSet::new();
     let (tx_gotowe, mut gotowe) = mpsc::unbounded_channel();
@@ -173,7 +201,7 @@ async fn proba(w: &Arc<Wnetrze>, nr: Nr, zr: &Arc<Zrodlo>, kanal: &Arc<dyn Kanal
                 };
                 zostalo = lista.len();
                 if zostalo == 0 {
-                    koniec(w, nr, &mut pisz).await?;
+                    koniec(w, nr, pisz).await?;
                     continue;
                 }
                 kolejka.dodaj(lista);
@@ -185,7 +213,7 @@ async fn proba(w: &Arc<Wnetrze>, nr: Nr, zr: &Arc<Zrodlo>, kanal: &Arc<dyn Kanal
             Some(()) = gotowe.recv() => {
                 zostalo = zostalo.saturating_sub(1);
                 if zostalo == 0 {
-                    koniec(w, nr, &mut pisz).await?;
+                    koniec(w, nr, pisz).await?;
                 }
             }
             Some(p) = pracownicy.join_next() => p.map_err(|_| droga())??,

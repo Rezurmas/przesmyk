@@ -101,6 +101,15 @@ impl Widok<'_> {
         Ok(z.query_map([], z_wiersza)?.collect::<rusqlite::Result<_>>()?)
     }
 
+    /// Skończone paczki wysłane z tej rozmowy, od najnowszej. Bez załączników, bo te należą do pytań.
+    pub fn skonczone_paczki(&self, sesja: &str) -> Result<Vec<PaczkaWBazie>> {
+        let mut z = self.prepare_cached(&format!(
+            "SELECT {POLA} FROM paczki WHERE sesja = ?1 AND do_pytania IS NULL AND stan IN ('gotowa', 'odrzucona', 'wycofana', 'wygasla')
+             ORDER BY kiedy DESC, rowid DESC"
+        ))?;
+        Ok(z.query_map([sesja], z_wiersza)?.collect::<rusqlite::Result<_>>()?)
+    }
+
     pub fn paczki_pytania(&self, pytanie: &Nr) -> Result<Vec<PaczkaWBazie>> {
         let mut z = self.prepare_cached(&format!("SELECT {POLA} FROM paczki WHERE do_pytania = ?1 ORDER BY kiedy, rowid"))?;
         Ok(z.query_map([pytanie.0], z_wiersza)?.collect::<rusqlite::Result<_>>()?)

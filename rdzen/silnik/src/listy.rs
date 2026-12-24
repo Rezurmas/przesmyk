@@ -204,7 +204,7 @@ impl Kontekst<'_> {
                     }
                 }
             }
-            Tresc::Paczka(p) if !zapisany => self.paczka_przepadla(&p.nr, StanPaczki::Odrzucona, "Program drugiej osoby nie umie jej przyjąć.")?,
+            Tresc::Paczka(p) if !zapisany => self.paczka_przepadla(&p.nr, StanPaczki::Odrzucona, "Program drugiej osoby nie umie tego przyjąć.")?,
             _ => {}
         }
         Ok(())

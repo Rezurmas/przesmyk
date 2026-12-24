@@ -167,6 +167,10 @@ async fn sluchaj_silnika(app: AppHandle, calosc: Calosc, mut system: mpsc::Unbou
                 let _ = glowne.emit_to(okno::GLOWNE, "pokaz", okno::Pokaz { sprawa, odpisz });
             }
             DoSystemu::Kopiuj(tekst) => oddaj(&app, blad(system::kopiuj(tekst), "Nie udało się skopiować. Spróbuj jeszcze raz.")),
+            DoSystemu::PokazFolder(f) => {
+                let app = app.clone();
+                tauri::async_runtime::spawn_blocking(move || oddaj(&app, blad(system::pokaz_folder(&f), "Windows nie otworzył tego folderu.")));
+            }
             DoSystemu::Autostart(tak) => oddaj(&app, blad(system::autostart(&profil, tak), "Windows nie zapisał tego ustawienia.")),
             // Okno wyboru może stać otwarte godzinami, więc nie zatrzymuje pozostałych poleceń
             DoSystemu::WybierzFolder { osoba } => {

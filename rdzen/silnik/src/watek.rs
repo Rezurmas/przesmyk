@@ -257,7 +257,7 @@ impl Watek {
         // Zwykły błąd logiki nie jest kłopotem z dyskiem, więc okno mówi tylko o tym drugim
         if e.chain().any(|c| c.to_string().contains("zapis na dysk") || c.to_string().contains("disk")) {
             let tekst = "Nie mogę zapisywać na dysku. Listy poczekają u nadawców, dopóki nie zwolnisz miejsca.".to_owned();
-            self.pam.klopoty.insert("dysk".into(), Klopot { tekst, przycisk: None, id: "dysk".into() });
+            self.pam.klopoty.insert("dysk".into(), Klopot::programu("dysk", tekst));
         }
     }
 
@@ -294,7 +294,7 @@ impl Watek {
                 self.pam.wtyczka = Some(stan);
                 match blad {
                     Some(tekst) => {
-                        self.pam.klopoty.insert("wtyczka".into(), Klopot { tekst, przycisk: None, id: "wtyczka".into() });
+                        self.pam.klopoty.insert("wtyczka".into(), Klopot::programu("wtyczka", tekst));
                     }
                     None => {
                         self.pam.klopoty.remove("wtyczka");

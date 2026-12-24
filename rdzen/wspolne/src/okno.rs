@@ -34,7 +34,7 @@ pub struct StanOkna {
     /// Najnowsze pierwsze. Kropka przy zegarze świeci, gdy lista nie jest pusta.
     pub czeka: Vec<Sprawa>,
     pub laczenie: Option<Laczenie>,
-    /// Jedno zdanie o kłopocie, który dotyczy całego programu: zapora, brak miejsca, limit Claude'a. Zwykle puste.
+    /// Dotyczy całego programu: zapora, brak miejsca, limit Claude'a. Zwykle puste.
     pub klopot: Option<Klopot>,
     pub limity: Limity,
 }
@@ -110,6 +110,8 @@ pub struct Czlowiek {
     pub droga: Option<Droga>,
     /// Ręczny limit wysyłania w Mb/s.
     pub limit_mbit: Option<u32>,
+    /// Plik, który do tej osoby nie dotrze albo idzie od nowa. Zwykle puste.
+    pub klopot: Option<Klopot>,
 }
 
 #[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq)]
@@ -294,13 +296,28 @@ pub enum PowodKonca {
     Zerwane,
 }
 
+/// Jedno zdanie o czymś, co nie działa.
 #[derive(Serialize, Clone, Debug, PartialEq, Eq)]
 pub struct Klopot {
     pub tekst: String,
+    /// Bez osoby to kłopot całego programu.
+    pub osoba: Option<i64>,
     /// Napis na przycisku, gdy da się coś zrobić z okna.
     pub przycisk: Option<String>,
     /// Oddawane z powrotem w `Polecenie::Klopot`.
     pub id: String,
+}
+
+impl Klopot {
+    /// Zniknie sam, gdy minie jego powód.
+    pub fn programu(id: &str, tekst: String) -> Self {
+        Self { tekst, osoba: None, przycisk: None, id: id.into() }
+    }
+
+    /// Sam nie zniknie, więc człowiek ma czym go zamknąć.
+    pub fn do_zamkniecia(id: String, osoba: Option<i64>, tekst: String) -> Self {
+        Self { tekst, osoba, przycisk: Some("Rozumiem".into()), id }
+    }
 }
 
 // ---------------------------------------------------------------- polecenia
@@ -332,6 +349,8 @@ pub enum Polecenie {
     Usun { osoba: i64 },
     /// Systemowe okno wyboru plików (`folder`: wyboru folderu) i wysłanie.
     WyslijPlik { osoba: i64, folder: bool },
+    /// Otwiera folder z plikami od tej osoby.
+    Odebrane { osoba: i64 },
     Wycofaj { nr: Nr },
 
     Tak { sprawa: i64 },
