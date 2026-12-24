@@ -210,15 +210,21 @@
   }
   // Zmienia na ekranie tylko to, co się naprawdę zmieniło: kursor w polu, zaznaczenie i ruch paska zostają na miejscu
   const ZOSTAJE = ['open', 'style', 'tabindex'];
+  const odpowiada = (a, b) => a.nodeType === b.nodeType && a.nodeName === b.nodeName && a.id === b.id && a.dataset?.a === b.dataset?.a && a.dataset?.id === b.dataset?.id;
   function dopasuj(a, b) {
-    if (a.nodeType !== b.nodeType || a.nodeName !== b.nodeName || a.id !== b.id || (a.dataset && a.dataset.a !== b.dataset.a)) { a.replaceWith(b); return; }
     if (a.nodeType !== 1) { if (a.data !== b.data) a.data = b.data; return; }
     for (const { name } of [...a.attributes]) if (!b.hasAttribute(name) && !ZOSTAJE.includes(name)) a.removeAttribute(name);
     for (const { name, value } of b.attributes) if (a.getAttribute(name) !== value) a.setAttribute(name, value);
     if (b.dataset.znak || b.dataset.ikona) return;
-    const x = [...a.childNodes], y = [...b.childNodes];
-    y.forEach((n, i) => { if (x[i]) dopasuj(x[i], n); else a.append(n); });
-    x.slice(y.length).forEach((n) => n.remove());
+    // Nowy wiersz staje obok reszty, a nie na jej miejscu: pole, w którym ktoś pisze, nie może stracić klawiatury
+    let s = a.firstChild;
+    const usunDo = (k) => { while (s !== k) { const z = s; s = s.nextSibling; z.remove(); } };
+    for (const n of [...b.childNodes]) {
+      let k = s; while (k && !odpowiada(k, n)) k = k.contains(document.activeElement) ? null : k.nextSibling;
+      if (!k) { a.insertBefore(n, s); continue; }
+      usunDo(k); s = k.nextSibling; dopasuj(k, n);
+    }
+    usunDo(null);
     if (a.matches('[type=radio], [type=checkbox]')) a.checked = b.checked;
     else if (a.matches('select') || (a.matches('input, textarea') && a !== document.activeElement)) a.value = b.value;
   }
@@ -233,7 +239,8 @@
     gdzie.querySelectorAll('[data-f]').forEach((e) => e.style.setProperty('--f', e.dataset.f));
   }
   const tresc = () => el.querySelector('.tresc:not(.schodzi)');
-  function rysuj() { const t = tresc(); dopasuj(t, zrob(w)); dorysuj(t); }
+  // Gdy znika zaznaczony przycisk, zaznaczenie przechodzi na nagłówek. Bez zaznaczenia w oknie nie działa Escape.
+  function rysuj() { const t = tresc(), mial = t.contains(document.activeElement); dopasuj(t, zrob(w)); dorysuj(t); if (mial && !t.contains(document.activeElement)) naglowek(); }
   const naglowek = () => { const e = tresc().querySelector('h2'); if (e) { e.tabIndex = -1; e.focus({ preventScroll: true }); } };
   function skup(co) { const e = tresc().querySelector(co); if (e && !e.disabled) e.focus(); else naglowek(); if (e?.tagName === 'TEXTAREA') e.setSelectionRange(e.value.length, e.value.length); }
 

@@ -117,6 +117,20 @@ const kolej = EKRANY.slice(); await Promise.all(Array.from({ length: 6 }, async 
   await c.js(pisz('oOdp', '')); if (await zwin(ESC) !== '|true|0') { klopoty++; console.log('  skasowany tekst wrócił'); }
 }
 
+// Obie osoby wpisują kody w tej samej chwili. Pukanie nie może zabrać klawiatury temu, kto jeszcze pisze.
+{
+  const c = await karta(), puka = sprawa(12, 'pukanie', '', { imie: '' }), bez = { ...BAZA, numer: 20, czeka: [] };
+  await c.k('Page.addScriptToEvaluateOnNewDocument', { source: UDAWANY(bez) });
+  await c.k('Page.navigate', { url: `http://127.0.0.1:${serwer.address().port}/` });
+  for (let i = 0; i < 100 && !(await c.js("return !!document.querySelector('#oKod')").catch(() => false)); i++) await spij(20);
+  const stan = (s) => c.js(`__zd.stan({payload:${JSON.stringify(s)}})`), pole = "const p = document.activeElement; return p.id + '|' + p.value + '|' + p.selectionStart";
+  await c.js(`document.getElementById('oKod').focus();${pisz('oKod', 'noc')};document.getElementById('oKod').setSelectionRange(1, 1)`);
+  for (const [s, opis] of [[{ ...bez, numer: 21, czeka: [puka] }, 'pukanie'], [{ ...bez, numer: 22, czeka: [puka], wtyczka: 'brak' }, 'baner'], [{ ...bez, numer: 23 }, 'zniknięcie sprawy']]) { await stan(s); const jest = await c.js(pole); if (jest !== 'oKod|noc|1') { klopoty++; console.log(`  ${opis} zabiera klawiaturę z pola kodu: ${jest}`); } }
+  // Gdy znika zaznaczony przycisk, klawiatura zostaje w oknie, bo inaczej nie działa Escape
+  await stan({ ...bez, numer: 24, czeka: [puka] }); await c.js("document.querySelector('[data-a=czeka]').focus()"); await stan({ ...bez, numer: 25 });
+  if (await c.js("return document.activeElement.nodeName") !== 'H2') { klopoty++; console.log('  po zniknięciu przycisku klawiatura jest nigdzie'); }
+}
+
 // Odpowiedź bez otwartej rozmowy może tylko poczekać
 {
   const c = await karta(), odp = sprawa(11, 'odpowiedz', 'Jutro o ósmej.', { osoba: OLA.id, imie: 'Ola', kod: OLA.kod, rozmowa: null });
