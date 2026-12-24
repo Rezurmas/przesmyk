@@ -4,7 +4,7 @@
 @font-face { font-family: "Brygada 1918"; font-style: normal; font-weight: 400 700; font-display: swap; src: url(fonty/brygada-1918-latin-ext.woff2) format("woff2"); unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF; }
 @font-face { font-family: "Brygada 1918"; font-style: normal; font-weight: 400 700; font-display: swap; src: url(fonty/brygada-1918-latin.woff2) format("woff2"); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
 :root {
-  --kobalt: #2A5AA6; --granat: #14305F; --krem: #FFFBF1; --czerwien: #C23B2B; --zloto: #E0A030; --zloty-ark: #F0AE45; --zielen: #3F7F4E;
+  --kobalt: #2A5AA6; --granat: #14305F; --krem: #FFFBF1; --czerwien: #C23B2B; --zloto: #E0A030; --zloty-ark: #F0AE45;
   --pismo: "Brygada 1918", "Source Serif 4", Georgia, serif; --papier: url(tunel/papier.webp) 0 0 / 320px;
   --bok: max(4.6vw, 22px); --odstep: clamp(112px, 12vw, 190px); --cien1: rgba(6, 18, 44, .5); --cien2: rgba(6, 18, 44, .36);
   --ruch-papieru: cubic-bezier(.22, 1, .36, 1); --ruch-zmiany: cubic-bezier(.4, 0, .2, 1);
@@ -25,13 +25,14 @@ main button { cursor: pointer; }
 .glowny { position: relative; isolation: isolate; margin: 14px; min-height: 56px; padding: 10px 31px 14px; border: 0; background: none; color: var(--krem); font: 600 21px/1.2 var(--pismo); }
 .glowny::before { content: ""; position: absolute; z-index: -1; inset: 0; border-radius: 99px; background: var(--czerwien) var(--papier); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .24), 0 1.5px 2.5px rgba(74, 14, 4, .6); transition: background-color .15s, box-shadow .16s; }
 .kor { position: absolute; z-index: -2; left: 0; top: 0; overflow: visible; pointer-events: none; fill: var(--krem); filter: drop-shadow(0 2px 1px var(--cien1)) drop-shadow(0 9px 7px var(--cien2)); transition: scale .28s var(--ruch-papieru); }
-.glowny:focus-visible { outline-offset: 18px; border-radius: 99px; } .glowny.udane::before { background-color: var(--zielen); }
+a.glowny { display: inline-flex; align-items: center; text-decoration: none; white-space: nowrap; }
+.glowny:focus-visible { outline-offset: 18px; border-radius: 99px; }
 /* Bilet: kremowy papier oderwany po dziurkach. Najechanie odsłania pod nim złotą kartkę. */
 .bilet { position: relative; isolation: isolate; min-height: 52px; padding: 9px 29px 12px; border: 0; background: none; color: var(--granat); font: 600 20px/1.2 var(--pismo); filter: drop-shadow(0 1px 0 #D9CDB4) drop-shadow(0 6px 5px var(--cien2)); }
 .bilet::before { content: ""; position: absolute; z-index: -1; inset: 0; background: var(--krem) var(--papier); -webkit-mask: radial-gradient(circle 3.4px at 0 50%, #0000 95%, #000) 0 0 / 51% 10px no-repeat round, radial-gradient(circle 3.4px at 100% 50%, #0000 95%, #000) 100% 0 / 51% 10px no-repeat round; mask: radial-gradient(circle 3.4px at 0 50%, #0000 95%, #000) 0 0 / 51% 10px no-repeat round, radial-gradient(circle 3.4px at 100% 50%, #0000 95%, #000) 100% 0 / 51% 10px no-repeat round; }
 .bilet::after { content: ""; position: absolute; z-index: -2; inset: 4px 6px 0; background: var(--zloto) var(--papier); transition: translate .18s var(--ruch-papieru); }
 /* Cichy: sam napis przeszyty nitką */
-.cichy { min-height: 48px; padding: 8px 2px 12px; border: 0; color: inherit; font: 400 20px/1.2 var(--pismo); background: linear-gradient(90deg, currentColor 62%, transparent 0) 0 calc(100% - 9px) / 13px 2px repeat-x; transition: background-position .45s var(--ruch-papieru), color .15s; } a.cichy { display: inline-flex; align-items: center; text-decoration: none; white-space: nowrap; }
+.cichy { min-height: 48px; padding: 8px 2px 12px; border: 0; color: inherit; font: 400 20px/1.2 var(--pismo); background: linear-gradient(90deg, currentColor 62%, transparent 0) 0 calc(100% - 9px) / 13px 2px repeat-x; transition: background-position .45s var(--ruch-papieru), color .15s; } a.cichy { display: inline-flex; align-items: center; text-decoration: none; white-space: nowrap; } .cichy.udane { background-image: linear-gradient(currentColor, currentColor); }
 /* Wybór jednego z kilku: pasek biletów z dziurkami, po którym jeździ granatowa opaska */
 .bilety { --kol: 4; position: relative; isolation: isolate; display: grid; grid-template-columns: repeat(var(--kol), minmax(0, 1fr)); filter: drop-shadow(0 9px 8px var(--cien2)); }
 .bilety::before { content: ""; position: absolute; z-index: -2; inset: 0; background: linear-gradient(#0000 calc(100% - 1.5px), #D9CDB4 0), var(--papier), var(--krem); -webkit-mask: radial-gradient(circle 2.7px, #0000 93%, #000) 16.6667% 0 / 25% 10px repeat round; mask: radial-gradient(circle 2.7px, #0000 93%, #000) 16.6667% 0 / 25% 10px repeat round; }
@@ -48,8 +49,9 @@ main button { cursor: pointer; }
 }
 .glowny:active::before { box-shadow: inset 0 6px 8px -1px rgba(60, 8, 0, .72), inset 0 0 0 1px rgba(60, 8, 0, .22); transition-duration: .06s; } .glowny:active .kor { scale: .985 .95; transition-duration: .07s; }
 .bilet:active::after { translate: 0 0; transition-duration: .06s; } .bilet:active { filter: drop-shadow(0 1px 0 #D9CDB4) drop-shadow(0 2px 2px var(--cien2)); } .bilety > button:active::before { opacity: .5; transition-duration: .05s; }
-.guz { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 22px; }
+.guz, .ciche { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 22px; }
 .guz .glowny, .tekst .glowny { margin-left: 15px; } /* koronka, a nie czerwony papier, trzyma lewy brzeg napisów */
+.uwaga { flex-basis: 100%; font-size: 17px; line-height: 1.42; text-wrap: pretty; color: #D5E0F2; } .krocej { display: none; }
 
 /* ---------- pierwszy ekran i droga na drugą stronę ---------- */
 #stol { position: relative; height: 100svh; min-height: 600px; overflow: clip; container-type: size; }
@@ -72,9 +74,10 @@ main button { cursor: pointer; }
 .znakF { display: flex; align-items: center; gap: 13px; font: 600 27px/1 var(--pismo); text-decoration: none; min-height: 48px; }
 .szyld nav { display: flex; gap: 6px 34px; } .szyld nav a { position: relative; display: inline-flex; align-items: center; min-height: 44px; text-decoration: none; font-size: 20px; white-space: nowrap; }
 .szyld nav a::after { content: ""; position: absolute; left: 0; right: 0; bottom: 5px; height: 2px; background: linear-gradient(90deg, currentColor 62%, transparent 0) 0 0 / 13px 2px repeat-x; clip-path: inset(0 100% 0 0); transition: clip-path .24s var(--ruch-papieru); } .szyld nav a:is(:hover, :focus-visible)::after { clip-path: inset(0); }
-.czolo { --miejsce: calc(100cqw - 2.674 * min(36cqh, 20.25cqw) - var(--bok) - 26px); /* tekst kończy się przed kopertą */ position: absolute; z-index: 2; left: var(--bok); top: 52cqh; translate: 0 -50%; width: max-content; max-width: var(--miejsce); }
+.czolo { --miejsce: calc(100cqw - 2.674 * min(36cqh, 20.25cqw) - var(--bok) - 26px); /* tekst kończy się przed kopertą */ position: absolute; z-index: 2; left: var(--bok); top: 52cqh; translate: 0 max(-50%, 78px - 52cqh); /* na niskim ekranie nie wjeżdża pod menu */ width: max-content; max-width: var(--miejsce); }
 .czolo h1 { font-size: min(5.65cqw, 12cqh, 104px); line-height: .98; letter-spacing: -.024em; }
-.czolo p { font-size: clamp(19px, 1.5cqw, 25px); line-height: 1.42; margin: 1.05em 0 1em; max-width: 24em; text-wrap: balance; } .czolo .uwaga { font-size: 17px; margin: 14px 0 0; color: #D5E0F2; }
+.czolo p { font-size: clamp(19px, 1.5cqw, 25px); line-height: 1.42; margin: 1.05em 0 1em; max-width: 24em; text-wrap: balance; } .czolo .uwaga { font-size: clamp(16px, 1.25cqw, 17px); margin: 0; max-width: none; text-wrap: pretty; }
+@media (min-width: 1366px) and (min-aspect-ratio: 2/1) { .czolo .uwaga { order: 1; } } /* tu ciche odnośniki mieszczą się obok przycisku */
 .szyld, .czolo { transition: opacity .32s var(--ruch-papieru); } .film:not(.siada) :is(.szyld, .czolo) { opacity: 0; }
 
 /* ---------- złota druga strona ---------- */
@@ -143,9 +146,9 @@ main button { cursor: pointer; }
 
 /* Telefon i wąskie okno: tekst u góry, otwór pod nim */
 @media (max-width: 860px), (max-aspect-ratio: 1/1) {
-  .plan { --r: min(38cqw, 25cqh, 330px, (100cqh - 416px) / 2.24); /* na niskim telefonie koronka ustępuje napisom */ --cx: calc(100cqw - .7 * var(--r)); --cy: calc(100cqh - 1.2 * var(--r)); }
+  .plan { --napisy: min(44cqw + 232px, 592px); --r: max(66px, min(38cqw, 25cqh, 330px, (100cqh - var(--napisy)) / 1.9)); /* na niskim telefonie koronka ustępuje napisom i chowa się trochę za dolnym brzegiem */ --cx: calc(100cqw - .7 * var(--r)); --cy: max(100cqh - 1.2 * var(--r), var(--napisy) + 1.06 * var(--r)); }
   #stol { min-height: 640px; } .ruch #droga { min-height: 1344px; }
-  .czolo { --miejsce: calc(100cqw - 2 * var(--bok)); top: 92px; translate: 0 0; } .czolo h1 { font-size: min(12.4cqw, 7cqh, 76px); } .czolo p { margin: .8em 0 .7em; font-size: clamp(18px, 2.5cqw, 24px); } .czolo .uwaga { margin-top: 6px; } .czolo .guz { gap: 6px 14px; } .czolo .guz button { white-space: nowrap; }
+  .czolo { --miejsce: calc(100cqw - 2 * var(--bok)); top: 88px; translate: 0 0; } .czolo h1 { font-size: min(12.4cqw, 7cqh, 76px); } .czolo p { margin: .7em 0 .5em; font-size: clamp(17px, 2.5cqw, 24px); } .czolo .uwaga { font-size: clamp(15px, 2.2cqw, 17px); } .czolo .guz { gap: 4px 14px; } .czolo .guz button { white-space: nowrap; }
   .szyld nav { display: none; }
   #spotkanie, .pismo, #koniec { grid-template-columns: minmax(0, 1fr); }
   /* jeden ekran naraz, drugi wystaje; obraz przesuwa się za kopertą */
@@ -155,10 +158,14 @@ main button { cursor: pointer; }
   #koniec { justify-items: center; text-align: center; padding-top: 70px; } #koniec .tekst { order: 2; justify-items: center; } #koniec h2 { max-width: none; } #koniec .glowny { margin-left: 14px; } #koniec .guz { justify-content: center; } #list { width: min(118%, 640px); margin: 0 -9%; translate: 8% 0; }
   .slowo p { max-width: 24em; } .pismo { gap: 22px; } .lista-pytan { margin-top: 0; }
 }
+/* Na telefonie i w małym oknie zostaje samo ostrzeżenie z odnośnikiem do odpowiedzi. Całość jest przy przycisku na końcu. */
+@media (max-width: 620px), (max-width: 1100px) and (max-height: 680px) {
+  .plan { --napisy: 500px; } .czolo .szerzej { display: none; } .krocej { display: inline; padding-block: 8px; white-space: nowrap; }
+}
 @media (max-width: 620px) {
   .bilety { --kol: 2; } .bilety::before { -webkit-mask: radial-gradient(circle 2.7px, #0000 93%, #000) 50% 0 / 50% 10px repeat round, radial-gradient(circle 2.7px, #0000 93%, #000) 0 50% / 10px 50% round repeat; -webkit-mask-composite: source-in; mask: radial-gradient(circle 2.7px, #0000 93%, #000) 50% 0 / 50% 10px repeat round, radial-gradient(circle 2.7px, #0000 93%, #000) 0 50% / 10px 50% round repeat; mask-composite: intersect; }
   .opaska { height: calc(50% + 6px); top: -3px; translate: calc(var(--ix, 0) * 100%) calc(var(--iy, 0) * (100% - 6px)); } .opaska > div > div { top: 3px; height: calc(200% - 12px); grid-template-rows: 1fr 1fr; translate: calc(var(--ix, 0) * -50%) calc(var(--iy, 0) * -50%); } .bilety > :is(button, label), .opaska span { font-size: 18.5px; min-height: 52px; }
-  .glowny { min-height: 52px; font-size: 19px; padding: 9px 25px 12px; } .guz .glowny, .tekst .glowny { margin-left: 13px; } .czolo .guz { gap: 6px 8px; } .czolo .guz .glowny { margin-right: 12px; } .cichy { font-size: 18px; } .bilet { font-size: 19px; }
+  .glowny { min-height: 52px; font-size: 19px; padding: 9px 25px 12px; } .guz .glowny, .tekst .glowny { margin-left: 13px; } .czolo .guz .glowny { margin-right: 12px; } .cichy { font-size: 18px; } .bilet { font-size: 19px; }
   .zloty { padding: 26px var(--bok) 72px; } .zloty h2 { font-size: clamp(26px, 8.4vw, 33px); } #spotkanie h2:not(.okno h2) { font-size: clamp(24px, 7.5vw, 33px); } .rama { margin-top: 14px; } .podpisy { font-size: 17px; margin-top: 8px; } #opis { min-height: 2.6em; margin-top: 14px; font-size: 20px; }
   #wycinanka { width: min(100%, 340px, 56svh); } .pismo { margin: 0 -8px; } .pismo::before { width: 76px; height: 76px; top: -34px; } .lista-pytan details p { padding-right: 0; } .stopka { align-items: flex-start; display: grid; grid-template-columns: auto minmax(0, 1fr); row-gap: 6px; } .stopka .cichy { grid-column: 2; justify-self: start; margin: 0; }
 }

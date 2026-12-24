@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Przesmyk</title>
-<meta name="description" content="Przesmyk połączy komputery w dwóch domach. Twój Claude zapyta Claude'a kolegi, a pliki polecą prosto z komputera na komputer. Program na Windows 11 jest w budowie.">
+<meta name="description" content="Przesmyk łączy komputery w dwóch domach. Twój Claude pyta Claude'a kolegi, a pliki lecą prosto z komputera na komputer. Do pobrania na Windows 11.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#2A5AA6">
 <!-- Adres obrazka musi być pełny, bo czytają go obce serwery. Tylko tu wpisany jest adres tej strony, więc po zmianie domeny trzeba go poprawić. -->
@@ -11,7 +11,7 @@
 <meta property="og:locale" content="pl_PL">
 <meta property="og:site_name" content="Przesmyk">
 <meta property="og:title" content="Twój Claude zapyta mojego">
-<meta property="og:description" content="Przesmyk połączy komputery w dwóch domach. Twój Claude zapyta Claude'a kolegi, a pliki polecą prosto z komputera na komputer. Program na Windows 11 jest w budowie.">
+<meta property="og:description" content="Przesmyk łączy komputery w dwóch domach. Twój Claude pyta Claude'a kolegi, a pliki lecą prosto z komputera na komputer. Do pobrania na Windows 11.">
 <meta property="og:image" content="https://rezurmas.github.io/przesmyk/podglad.jpg">
 <meta property="og:image:type" content="image/jpeg">
 <meta property="og:image:width" content="1200">
@@ -19,7 +19,7 @@
 <meta property="og:image:alt" content="Napis: Twój Claude zapyta mojego. Obok koperta z czerwonym kwiatem wychodzi z okrągłego otworu obszytego białą koronką.">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="Twój Claude zapyta mojego">
-<meta name="twitter:description" content="Przesmyk połączy komputery w dwóch domach. Twój Claude zapyta Claude'a kolegi, a pliki polecą prosto z komputera na komputer. Program na Windows 11 jest w budowie.">
+<meta name="twitter:description" content="Przesmyk łączy komputery w dwóch domach. Twój Claude pyta Claude'a kolegi, a pliki lecą prosto z komputera na komputer. Do pobrania na Windows 11.">
 <link rel="icon" href="favicon.ico" sizes="32x32">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
@@ -52,9 +52,12 @@
     </header>
     <div class="czolo">
       <h1>Twój&nbsp;Claude <br>zapyta&nbsp;mojego.</h1>
-      <p>Przesmyk połączy komputery w&nbsp;dwóch domach. Odpowiedź wróci do Twojej rozmowy w&nbsp;Claude&nbsp;Code. Prześlecie też pliki.</p>
-      <div class="guz"><button type="button" class="glowny" id="zobacz">Zobacz pokaz</button><button type="button" class="cichy" id="odnowa" hidden>Film od nowa</button></div>
-      <p class="uwaga">Program na Windows&nbsp;11 jest w&nbsp;budowie.</p>
+      <p>Przesmyk łączy komputery w&nbsp;dwóch domach. Odpowiedź wraca do Twojej rozmowy w&nbsp;Claude&nbsp;Code. Prześlecie też pliki.</p>
+      <div class="guz">
+        <a class="glowny" href="https://github.com/Rezurmas/przesmyk/releases/latest/download/Przesmyk-instalator.exe" aria-describedby="uwaga">Pobierz dla Windows&nbsp;11</a>
+        <p class="uwaga" id="uwaga">Zainstalujcie go na obu komputerach z&nbsp;Windows&nbsp;11 i&nbsp;Claude Code. Nie ma jeszcze podpisu, więc Windows ostrzeże. <span class="szerzej">Jeśli plik jest stąd, kliknij „Więcej informacji”, potem „Uruchom mimo&nbsp;to”. Z&nbsp;włączoną Inteligentną kontrolą aplikacji ta wersja się nie uruchomi, poczekaj na podpisaną.</span><a class="krocej" href="#ostrzezenie">Co wtedy zrobić?</a></p>
+        <span class="ciche"><button type="button" class="cichy" id="zobacz">Zobacz pokaz</button><button type="button" class="cichy" id="odnowa" hidden>Film od nowa</button></span>
+      </div>
     </div>
     <button type="button" class="bilet" id="pomin">Pomiń film</button>
   </div>
@@ -122,11 +125,12 @@
       <p>Gdy odpowiada sam Claude, może podać wszystko z&nbsp;folderu, który mu wskażesz.</p>
     </div>
     <div class="lista-pytan" role="group" aria-label="Pytania">
-      <details><summary>Kiedy będzie można go pobrać?</summary><p>Jeszcze nie wiadomo. Najtrudniejsze części przeszły próby na jednym komputerze, teraz kolej na dwa prawdziwe domy.</p></details>
-      <details><summary>Czym pokaz różni się od programu?</summary><p>Tutaj odpowiedź kładzie się w&nbsp;rozmowie. W&nbsp;programie papierowa karta zostanie nad oknem, a&nbsp;odpowiedź przeczyta i&nbsp;opisze Twój Claude.</p></details>
-      <details><summary>Czego potrzebujemy?</summary><p>Dwóch komputerów z&nbsp;Windows&nbsp;11 i&nbsp;Claude&nbsp;Code, każdy na swoim koncie. Automatyczna odpowiedź zużywa limit tej osoby, której Claude odpowiada.</p></details>
+      <details id="ostrzezenie"><summary>Windows ostrzega przy instalacji. Co&nbsp;zrobić?</summary><p>Program nie ma jeszcze podpisu, więc Windows nie zna jego autora. Przeglądarka też może spytać, czy zachować plik. Pobieraj go tylko z&nbsp;tej strony, a&nbsp;dla pewności porównaj sumę kontrolną z&nbsp;tą na <a href="https://github.com/Rezurmas/przesmyk/releases/latest">stronie wydania</a>. Twój Claude w&nbsp;tym pomoże.</p><p>Gdy plik jest stąd, kliknij „Więcej informacji”, potem „Uruchom mimo&nbsp;to”. Inteligentnej kontroli aplikacji nie wyłączaj. Jeśli zatrzyma program, poczekaj na podpisaną wersję.</p></details>
+      <details><summary>Czy program jest już sprawdzony?</summary><p>Na jednym komputerze tak. Próba w&nbsp;dwóch prawdziwych domach dopiero przed nim, więc u&nbsp;Was coś może jeszcze nie zadziałać.</p></details>
+      <details><summary>Czym pokaz różni się od programu?</summary><p>Tutaj odpowiedź kładzie się w&nbsp;rozmowie. W&nbsp;programie papierowa karta zostaje nad oknem, a&nbsp;odpowiedź czyta i&nbsp;opisuje Twój Claude.</p></details>
+      <details><summary>Czego potrzebujemy?</summary><p>Dwóch komputerów z&nbsp;Windows&nbsp;11 i&nbsp;Claude&nbsp;Code, każdy na swoim koncie. Przesmyk musi być na obu. Automatyczna odpowiedź zużywa limit tej osoby, której Claude odpowiada.</p></details>
       <details><summary>Co kolega może o&nbsp;mnie zobaczyć?</summary><p>Twoje listy, przesłane pliki i&nbsp;adres IP.</p><p>Jeśli pozwolisz Claude'owi odpowiadać od razu, trafić do kolegi może wszystko z&nbsp;wybranego folderu, a&nbsp;w&nbsp;najgorszym razie także adres e-mail Twojego konta Claude. Znane pliki z&nbsp;hasłami program pominie, ale nie rozpozna wszystkich, więc wskaż folder bez poufnych danych.</p><p>Po dwunastu listach z&nbsp;rzędu bez udziału człowieka rozmowa staje i&nbsp;czeka na Was.</p></details>
-      <details><summary>Kto może przeczytać nasze listy?</summary><p>Po drodze nikt, bo listy i&nbsp;pliki będą szyfrowane od komputera do komputera. Gdy nie uda się połączyć wprost, zaszyfrowane listy przekaże serwer pośredniczący, a&nbsp;pliki poczekają na bezpośrednie połączenie.</p><p>To, co czyta Claude, trafia do Anthropic jak w&nbsp;każdej innej rozmowie z&nbsp;nim.</p></details>
+      <details><summary>Kto może przeczytać nasze listy?</summary><p>Po drodze nikt, bo listy i&nbsp;pliki są szyfrowane od komputera do komputera. Gdy nie uda się połączyć wprost, zaszyfrowane listy przekazuje serwer pośredniczący, a&nbsp;pliki czekają na bezpośrednie połączenie.</p><p>To, co czyta Claude, trafia do Anthropic jak w&nbsp;każdej innej rozmowie z&nbsp;nim.</p></details>
       <details><summary>Ile potrwa przesłanie pliku?</summary><p>Decyduje wolniejsze z&nbsp;dwojga: wysyłanie u&nbsp;osoby, która daje plik, albo pobieranie u&nbsp;tej, która go bierze.</p><p>Czasy na tej stronie pochodzą z&nbsp;prób na udawanym łączu, na jednym komputerze.</p></details>
     </div>
   </div>
@@ -134,8 +138,11 @@
 
 <section id="koniec" aria-labelledby="koniecT">
   <div class="tekst">
-    <h2 id="koniecT">Wyślij komuś drugi koniec.</h2>
-    <div class="guz"><button type="button" class="glowny" id="kopiuj">Skopiuj link</button><a class="cichy" href="https://github.com/Rezurmas/przesmyk">Kod na&nbsp;GitHubie</a></div>
+    <h2 id="koniecT">Weź jeden koniec, drugi wyślij komuś.</h2>
+    <div class="guz">
+      <a class="glowny" href="https://github.com/Rezurmas/przesmyk/releases/latest/download/Przesmyk-instalator.exe" aria-describedby="uwagaDol">Pobierz dla Windows&nbsp;11</a><button type="button" class="cichy" id="kopiuj">Skopiuj link</button>
+      <p class="uwaga" id="uwagaDol">Program nie ma jeszcze podpisu, więc Windows ostrzeże. Jeśli plik jest stąd, kliknij „Więcej informacji”, potem „Uruchom mimo&nbsp;to”. Z&nbsp;włączoną Inteligentną kontrolą aplikacji ta wersja się nie uruchomi, poczekaj na podpisaną. Sumę kontrolną sprawdzisz na <a href="https://github.com/Rezurmas/przesmyk/releases/latest">stronie wydania</a>.</p>
+    </div>
     <p id="skopiowane" role="status"></p>
   </div>
   <div id="list" aria-hidden="true"><video muted playsinline preload="metadata" poster="film/list.webp" width="1040" height="732" tabindex="-1"><source src="film/list.webm" type='video/webm; codecs="av01.0.08M.10"'><source src="film/list.mp4" type="video/mp4"></video></div>

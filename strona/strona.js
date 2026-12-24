@@ -81,6 +81,8 @@
   if (K.contains('film')) { g('odnowa').hidden = false; g('odnowa').classList.add('czeka'); zagrajFilm(); for (const z of ['wheel', 'touchmove']) addEventListener(z, () => gra && koniecFilmu(true), { passive: true }); addEventListener('keydown', (e) => gra && ['Escape', ' ', 'PageDown', 'ArrowDown', 'End'].includes(e.key) && koniecFilmu(true)); } else if (!spokojnie) g('odnowa').hidden = false;
   g('pomin').addEventListener('click', () => { koniecFilmu(true); g('zobacz').focus({ preventScroll: true }); }); g('odnowa').addEventListener('click', () => { scrollTo({ top: 0, behavior: 'instant' }); zagrajFilm(); });
 
+  document.querySelector('.krocej').addEventListener('click', () => { g('ostrzezenie').open = true; });
+
   // ---------- dwa komputery ----------
   const wybory = [...$('[data-scena]')], opaska = Guziki.pasek(document.querySelector('.sceny'));
   function scena(n) { if (!Sceny.gotowe) return; wybory.forEach((b, i) => { b.setAttribute('aria-pressed', String(b.dataset.scena === n)); if (b.dataset.scena === n) opaska(i); }); Sceny.S[n](); } // zaznaczenie odpowiada od razu, zanim poprzednia scena zgaśnie
