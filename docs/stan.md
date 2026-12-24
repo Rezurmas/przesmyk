@@ -56,6 +56,7 @@ Każdy warunek przyjęcia ma tu jeden wiersz. **Tak** znaczy: jest polecenie, kt
 | Instalacja i odinstalowanie na tym komputerze | częściowo | `cargo test -p proby --test start odinstalowanie` i `cargo test -p proby --test cala_droga odinstalowanie -- --ignored`: prawdziwy program na próbnych danych zamyka się na prośbę, odłącza wtyczkę od prawdziwego Claude Code, a dane zostawia albo kasuje. Sam instalator sprawdza tylko Windows GitHuba, wiersz niżej |
 | Czysty Windows | częściowo | `instalator/sprawdz.ps1` przy każdej zmianie na jednorazowym Windowsie GitHuba (Windows Server 2025, nie Windows 11): instalacja, aktualizacja przy otwartej rozmowie z Claude Code i odinstalowanie z danymi i bez, na zwykłym koncie bez praw administratora i na koncie z polskimi literami w nazwie folderu. Potem to samo przez okna, klawiaturą i myszą, przy powiększeniu 100, 125 i 150%. Okno programu staje wtedy przy zegarze |
 | W gotowym programie nie ma danych z komputera, na którym powstał | tak | `node narzedzia/sprawdz-program.mjs`: ani w instalatorze, ani w zainstalowanych plikach nie ma nazwy konta, komputera i ścieżek |
+| Wydanie 0.1.0 do pobrania | tak | 24.12.2026: plik pobrany bez logowania z adresu, do którego prowadzi przycisk na stronie, ma tę samą sumę SHA256 co plik zbudowany i sprawdzony na GitHubie. Program nie ma podpisu, więc Windows ostrzega |
 | Aktualizacje | nie | potrzebny klucz wydań, który tworzy właściciel |
 
 ## Części sprawdzone osobno
