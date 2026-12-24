@@ -6,6 +6,7 @@ mod instalacja;
 mod okno;
 mod przejscie;
 mod system;
+mod upuszczanie;
 mod zegar;
 
 use std::{
@@ -18,7 +19,7 @@ use anyhow::{Context, Result, ensure};
 use calosc::{Calosc, Ustawienia};
 use silnik::{Czasy, DoSystemu, Silnik, Wyjscia};
 use spotkanie::KatalogPkarr;
-use tauri::{AppHandle, DragDropEvent, Emitter, Manager, RunEvent, WindowEvent};
+use tauri::{AppHandle, Emitter, Manager, RunEvent, WindowEvent};
 use tokio::sync::{mpsc, watch};
 use tracing_appender::rolling::{RollingFileAppender, Rotation};
 use wspolne::{
@@ -75,21 +76,16 @@ fn uruchom() -> Result<()> {
     let program = okno::Program { silnik: calosc.silnik.clone(), stan: wyjscia.stan.clone() };
     let app = tauri::Builder::default()
         .manage(program)
-        .manage(okno::Upuszczone::default())
         .manage(przejscie::Miejsce::default())
-        .invoke_handler(tauri::generate_handler![okno::stan, okno::polecenie, okno::podpowiedz, okno::upuszczono, przejscie::pasek, przejscie::kartka, przejscie::z_karty])
-        .on_window_event(|w, e| match e {
+        .invoke_handler(tauri::generate_handler![okno::stan, okno::polecenie, okno::podpowiedz, przejscie::pasek, przejscie::kartka, przejscie::z_karty])
+        .on_window_event(|w, e| {
             // Zamknięcie okna tylko je chowa. Program kończy się z menu ikony przy zegarze.
-            WindowEvent::CloseRequested { api, .. } => {
+            if let WindowEvent::CloseRequested { api, .. } = e {
                 api.prevent_close();
                 if w.label() == okno::GLOWNE {
                     let _ = w.hide();
                 }
             }
-            WindowEvent::DragDrop(DragDropEvent::Drop { paths, .. }) if w.label() == okno::GLOWNE => {
-                w.state::<okno::Upuszczone>().zamien(paths.clone());
-            }
-            _ => {}
         })
         .setup(move |app| {
             let app = app.handle();
@@ -241,7 +237,7 @@ fn blad(r: Result<()>, tekst: &str) -> Wynik {
 }
 
 /// Odpowiedź na coś, co skończyło się dopiero po kliknięciu, na przykład wybór folderu.
-fn oddaj(app: &AppHandle, w: Wynik) {
+pub(crate) fn oddaj(app: &AppHandle, w: Wynik) {
     if w.info.is_some() || w.blad.is_some() {
         let _ = app.emit_to(okno::GLOWNE, "wynik", w);
     }

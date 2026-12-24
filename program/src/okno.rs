@@ -1,9 +1,6 @@
 //! Główne okno. Strona dostaje gotowy stan, a oddaje polecenia. Niczego nie liczy i niczego nie pamięta.
 
-use std::{
-    path::PathBuf,
-    sync::{Arc, Mutex},
-};
+use std::sync::Arc;
 
 use serde::Serialize;
 use silnik::Silnik;
@@ -15,7 +12,7 @@ use wspolne::{
     profil::Profil,
 };
 
-use crate::ikony;
+use crate::{ikony, upuszczanie};
 
 pub const GLOWNE: &str = "glowne";
 const SZEROKOSC: f64 = 384.0;
@@ -28,16 +25,6 @@ const ODSTEP: f64 = 12.0;
 pub struct Program {
     pub silnik: Silnik,
     pub stan: watch::Receiver<Arc<StanOkna>>,
-}
-
-/// Pliki upuszczone przed chwilą na okno. Ścieżki daje Windows, a strona mówi tylko, na kogo spadły.
-#[derive(Default)]
-pub struct Upuszczone(Mutex<Vec<PathBuf>>);
-
-impl Upuszczone {
-    pub fn zamien(&self, nowe: Vec<PathBuf>) -> Vec<PathBuf> {
-        std::mem::replace(&mut *self.0.lock().unwrap_or_else(|e| e.into_inner()), nowe)
-    }
 }
 
 /// Karta albo ikona przy zegarze prosi, żeby okno otworzyło się od razu na jednej sprawie.
@@ -61,11 +48,6 @@ pub async fn polecenie(program: State<'_, Program>, polecenie: Polecenie) -> Res
 #[tauri::command]
 pub fn podpowiedz(wpis: String) -> Podpowiedz {
     kod::podpowiedz(&wpis)
-}
-
-#[tauri::command]
-pub async fn upuszczono(program: State<'_, Program>, upuszczone: State<'_, Upuszczone>, osoba: i64) -> Result<Wynik, ()> {
-    Ok(program.silnik.wybrano_pliki(osoba, upuszczone.zamien(vec![])).await)
 }
 
 /// Prawy dolny róg ekranu, przy zegarze, i wysokość okna, która się tam mieści.
@@ -97,7 +79,11 @@ pub fn utworz(app: &AppHandle, profil: &Profil) -> tauri::Result<WebviewWindow> 
         // Przy cichym starcie razem z Windows klawiatura zostaje tam, gdzie była. Bierze ją dopiero `pokaz`.
         .focused(false)
         .data_directory(profil.folder_okien())
+        // Pliki przyjmuje strona. Bez tego upuszczony plik mógłby się otworzyć zamiast niej.
+        .disable_drag_drop_handler()
+        .on_navigation(|u| u.host_str() == Some("tauri.localhost"))
         .build()?;
+    upuszczanie::przyjmuj(&o)?;
     if let Some((miejsce, _)) = rog {
         postaw(&o, miejsce)?;
     }

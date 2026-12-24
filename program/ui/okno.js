@@ -173,7 +173,7 @@
     osoba: () => { const o = ten(), stoi = o.lacznosc === 'wstrzymano', jest = o.lacznosc === 'polaczono', d = o.droga; return h`${wroc('Znajomi')}
       <section class="kto">${wyc(o.kod, 76)}<div>${kto(o.imie)}<p>${o.kod}</p><p class="stan"><span class="${jest ? 'ok' : ''}">${DUZA(LACZNOSC[o.lacznosc])}</span>${!stoi && h`<button type="button" class="b3" data-a="wstrzymaj" aria-label="Wstrzymaj połączenie">Wstrzymaj</button>`}</p></div></section>
       ${S.pauza ? baner('Wszystkie połączenia wstrzymane.', 'pauza', 'Wznów') : o.stop && baner('Nic nie wejdzie ani nie wyjdzie.', 'wstrzymaj', 'Wznów')}
-      <section class="pliki ${cel === o.id ? 'cel' : ''}"><div><button type="button" class="b1" data-a="plik" ${stoi ? 'disabled' : ''}>Wyślij plik</button><button type="button" class="b3" data-a="caly" ${stoi ? 'disabled' : ''}>Cały folder</button><button type="button" class="b3" data-a="odebrane" aria-label="Pokaż odebrane pliki">Odebrane</button></div>${klopot(o.klopot)}${kolejka(o)}${d?.rada && stoiBezDrogi(o) && h`<p class="rada">${d.rada}</p>`}</section>
+      <section class="pliki ${cel === o.id ? 'cel' : ''}"><div><button type="button" class="b1" data-a="plik" title="Możesz też upuścić pliki albo folder na to okno" ${stoi ? 'disabled' : ''}>Wyślij plik</button><button type="button" class="b3" data-a="caly" ${stoi ? 'disabled' : ''}>Cały folder</button><button type="button" class="b3" data-a="odebrane" aria-label="Pokaż odebrane pliki">Odebrane</button></div>${klopot(o.klopot)}${kolejka(o)}${d?.rada && stoiBezDrogi(o) && h`<p class="rada">${d.rada}</p>`}</section>
       <fieldset class="zgody"><legend>Gdy przyjdzie pytanie</legend>${TRYBY.map(([k, n]) => h`<label><input type="radio" name="oTryb2" value="${k}" ${o.tryb === k ? 'checked' : ''}>${n}</label>`)}${o.tryb === 'sam' && h`<div class="folderek">${folder(o.folder)}${!o.folder && h`<p>Dopóki go nie wybierzesz, pytania czekają na Ciebie.</p>`}</div>`}</fieldset>
       ${przel('czyta', o.czyta, 'Mój Claude od razu czyta odpowiedzi', 'Gdy wyłączone, czekają na Twoją zgodę')}
       ${przel('wpuszcza', o.wpuszcza, 'Pliki wchodzą bez pytania', 'Do 5 GB na dobę, większe czekają na zgodę')}
@@ -297,22 +297,27 @@
   }
 
   // Pliki upuszczone na okno. Na ekranie osoby całe okno jest dla niej, a na liście liczy się wiersz pod kursorem
-  function nadKim({ x, y }) {
+  const saPliki = (e) => S && e.dataTransfer.types.includes('Files');
+  function nadKim(e) {
     if (w === 'osoba') return ten();
-    const e = w === 'glowny' && document.elementFromPoint(x / devicePixelRatio, y / devicePixelRatio)?.closest('.tresc:not(.schodzi) [data-a=osoba]');
-    return e ? S.ludzie.find((o) => o.id === +e.dataset.id) : null;
+    const wiersz = w === 'glowny' && e.target.closest('.tresc:not(.schodzi) [data-a=osoba]');
+    return wiersz ? S.ludzie.find((o) => o.id === +wiersz.dataset.id) : null;
   }
-  function niosa(gdzie) {
-    const o = gdzie && nadKim(gdzie), nowy = o && o.lacznosc !== 'wstrzymano' ? o.id : null;
-    if (!gdzie) bezInfo(); else info(nowy != null ? 'Upuść, a poleci do tej osoby' : o ? 'Najpierw wznów połączenie' : 'Upuść na osobę z listy znajomych', true);
+  function niosa(e) {
+    const o = e && nadKim(e), nowy = o && o.lacznosc !== 'wstrzymano' ? o.id : null;
+    if (!e) bezInfo(); else info(nowy != null ? 'Upuść, a poleci do tej osoby' : o ? 'Najpierw wznów połączenie' : 'Upuść na osobę z listy znajomych', true);
     if (nowy !== cel) { cel = nowy; rysuj(); }
   }
-  async function upuszczone(gdzie) {
-    niosa(gdzie);
-    const kto = cel;
-    if (kto == null) { info(el.querySelector('.info').textContent); return; }
-    niosa(null);
-    try { wynik(await invoke('upuszczono', { osoba: kto })); } catch (e) { console.error('upuszczono', e); wynik({ blad: 'Program nie odpowiedział. Spróbuj jeszcze raz.' }); }
+  function nad(e) {
+    e.preventDefault(); if (saPliki(e)) niosa(e);
+    e.dataTransfer.dropEffect = saPliki(e) && cel != null ? 'copy' : 'none';
+  }
+  // Strona nie zna ścieżek, więc oddaje programowi same pliki, a on pyta o ścieżki przeglądarkę. Rzecz bez miejsca na dysku,
+  // na przykład obrazek przeciągnięty prosto z internetu, kończy się wyjątkiem.
+  function upuszczone(e) {
+    e.preventDefault(); if (!saPliki(e)) return;
+    niosa(e); const kto = cel; niosa(null); if (kto == null) return;
+    try { window.chrome.webview.postMessageWithAdditionalObjects(`upuszczone:${kto}`, e.dataTransfer.files); } catch (x) { console.error('upuszczone', x); wynik({ blad: 'Nie wiadomo, gdzie te pliki leżą na dysku. Zapisz je w folderze i użyj przycisku „Wyślij plik”.' }); }
   }
 
   function zwinMenu(fokus) { menu = false; const m = el.querySelector('.menu'), b = el.querySelector('[data-a=menu]'); if (m) m.remove(); b.setAttribute('aria-expanded', 'false'); if (fokus) b.focus(); }
@@ -360,10 +365,10 @@
   el.addEventListener('input', (e) => WYBOR[e.target.id || e.target.name]?.(e.target.value));
   el.addEventListener('toggle', (e) => { if (e.target.matches('details') && e.target.isConnected) rozwin = e.target.open; }, true);
   el.addEventListener('keydown', (e) => { if (e.key !== 'Escape') return; if (menu) zwinMenu(true); else if (odpisuje !== null) AKC.nieodpisuj(); else tresc().querySelector('.wroc')?.click(); });
-  for (const z of ['enter', 'over']) listen(`tauri://drag-${z}`, (e) => S && niosa(e.payload.position));
-  listen('tauri://drag-leave', () => S && niosa(null)); listen('tauri://drag-drop', (e) => S && upuszczone(e.payload.position));
-  // Upuszczony plik nie może otworzyć się zamiast okna, a prawy przycisk pokazywałby menu przeglądarki
-  for (const z of ['dragover', 'drop']) document.addEventListener(z, (e) => e.preventDefault());
+  // Każde z tych zdarzeń trzeba zatrzymać, bo inaczej upuszczony plik otworzyłby się zamiast okna
+  for (const z of ['dragenter', 'dragover']) document.addEventListener(z, nad);
+  document.addEventListener('drop', upuszczone); document.addEventListener('dragleave', (e) => { if (S && !e.relatedTarget) niosa(null); });
+  // Prawy przycisk pokazywałby menu przeglądarki
   document.addEventListener('contextmenu', (e) => { if (!e.target.closest('input, textarea, .arkusz')) e.preventDefault(); });
 
   Ikona.wstaw(el.querySelector('.mini'), 20);
