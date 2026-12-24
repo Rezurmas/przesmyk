@@ -47,7 +47,7 @@ Pięć rzeczy, o których specyfikacja mówi najmniej, a które najpewniej kogo�
 Daje: `kod::{Kod, Zaproszenie, podpowiedz, trzy_slowa}`, `tozsamosc::{Tozsamosc, PunktPodpisany}`, `protokol::{List, Tresc, Odbior}`, `rura::{Prosba, Odpowiedz, Klient, serwer}`, `okno::{StanOkna, Polecenie, ZKarty, Ruch}`, `styki::{Siec, Odbiorca, Spotkanie, Pliki, Kanal, Klod}`, `profil::Profil`.
 
 - [x] Moduły i ich próby.
-- [ ] Prawdziwe listy słów w `slowa/` zamiast zastępczych, potem próba `wzorzec`: stały kod dla stałego klucza, żeby nikt nie zmienił list po wydaniu.
+- [x] Prawdziwe listy słów w `slowa/` zamiast zastępczych, potem próba `wzorzec`: stały kod dla stałego klucza, żeby nikt nie zmienił list po wydaniu.
 
 ## Zadanie 2. Pierwsze spotkanie (`rdzen/spotkanie`)
 
