@@ -120,6 +120,18 @@ const kolej = EKRANY.slice(); await Promise.all(Array.from({ length: 6 }, async 
   if (!id || await c.js('return __pol.at(-1)?.rozmowa') !== id) { klopoty++; console.log('  zgoda nie wskazuje pokazanej rozmowy'); }
 }
 
+// Osobny Claude z wybranym folderem nie wymaga otwartej rozmowy.
+{
+  const c = await karta();
+  await c.k('Page.addScriptToEvaluateOnNewDocument', { source: UDAWANY({ ...BAZA, rozmowy: [], ludzie: [{ ...BARTEK, tryb: 'sam', folder: 'sklep' }], czeka: [{ ...SPRAWY[0], rozmowa: null }] }) });
+  await c.k('Page.navigate', { url: `http://127.0.0.1:${serwer.address().port}/` });
+  for (let i = 0; i < 100 && !(await c.js("return !!document.querySelector('.tresc')").catch(() => false)); i++) await spij(20);
+  await c.js('__zd.pokaz({payload:{sprawa:1,odpisz:false}})');
+  if (!await c.js("const t = document.querySelector('.tresc:not(.schodzi)'); return !t.querySelector('[data-a=tak]').disabled && t.textContent.includes('sklep') && !t.querySelector('#oDo')")) {
+    klopoty++; console.log('  brakuje zgody dla wybranego folderu');
+  }
+}
+
 // Stan starszy niż pokazany jest pomijany, a nowszy nie rusza kursora w polu, w którym ktoś właśnie pisze
 { const c = await karta(); await c.k('Page.addScriptToEvaluateOnNewDocument', { source: UDAWANY(BAZA) }); await c.k('Page.navigate', { url: `http://127.0.0.1:${serwer.address().port}/` }); await spij(400);
   const r = await c.js(`const kod=()=>document.querySelector('.kod').textContent,i=document.getElementById('oKod');i.focus();i.value='nocna w';i.dispatchEvent(new Event('input',{bubbles:true}));i.setSelectionRange(2,2);

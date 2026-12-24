@@ -145,12 +145,16 @@
     czeka: () => h`${wroc('Znajomi')}<h2 class="duzy">Czeka na Ciebie</h2>
       <section class="lista sprawy">${S.czeka.map((s) => h`<button type="button" class="wiersz" data-a="sprawa" data-id="${s.id}">${znakSprawy(s, 38)}<span><b class="dwa"><i>${czyj(s)}</i>, ${RODZAJE[s.typ].nazwa[0]}</b><small>${s.tekst}</small></span><em>${kiedy(s.kiedy)}</em></button>`)}</section>`,
 
-    sprawa: () => { const s = ta(), R = RODZAJE[s.typ], r = rozmowa(s.rozmowa) || S.rozmowy[0]; return h`${S.czeka.length > 1 ? wroc('Czeka na Ciebie', 'czeka') : wroc('Znajomi')}
+    sprawa: () => {
+      const s = ta(), R = RODZAJE[s.typ], r = rozmowa(s.rozmowa) || S.rozmowy[0];
+      const znajomy = S.ludzie.find((x) => x.id === s.osoba);
+      const osobny = (s.typ === 'pytanie' || s.typ === 'sprawdz') && znajomy?.tryb === 'sam' && znajomy.folder;
+      return h`${S.czeka.length > 1 ? wroc('Czeka na Ciebie', 'czeka') : wroc('Znajomi')}
       <section class="kto maly">${znakSprawy(s, 46)}<div>${kto(czyj(s))}<p>${R.co}</p></div><time>${kiedy(s.kiedy)}</time></section>
       <div class="arkusz"><p>${s.tekst.split('\n').map((l, i) => h`${i > 0 && h`<br>`}${l}`)}</p>${s.zalaczniki.length > 0 && h`<ul class="zalaczniki">${s.zalaczniki.map((z) => h`<li><b>${z.nazwa}</b><span>${rozmiar(z.bajty)}${z.jest ? '' : ', w drodze'}</span></li>`)}</ul>`}${s.pod && h`<small>${s.pod}</small>`}</div>
       ${odpisuje !== null ? h`<form class="odpis"><label for="oOdp">Twoja odpowiedź</label><textarea id="oOdp" rows="4" required>${odpisuje}</textarea><div class="rzad"><button type="submit" class="b1">Wyślij odpowiedź</button><button type="button" class="b2" data-a="nieodpisuj">Wróć</button></div></form>` : h`
-      <div class="decyzja">${(R.odpisz || (s.typ === 'odpowiedz' && !s.rozmowa)) && (r ? h`<p class="strona"><label for="oDo">Odpowie rozmowa</label><select id="oDo">${S.rozmowy.map((x) => opcja(x.id, x.nazwa, x === r))}</select></p><small>Ta rozmowa widzi cały folder ${r.folder}.</small>` : h`<small>Żadna rozmowa z Claude'em nie jest otwarta. Otwórz ją albo odpisz po swojemu, pytanie poczeka.</small>`)}
-        <button type="button" class="b1" data-a="tak" ${(R.odpisz && !r) || !s.gotowa ? 'disabled' : ''}>${R.tak}</button><div class="rzad">${R.odpisz && h`<button type="button" class="b2" data-a="odpisz">Odpisz</button>`}<button type="button" class="b2" data-a="nie">${R.nie}</button></div></div>`}`; },
+      <div class="decyzja">${osobny ? h`<small>Odpowie Claude, który widzi tylko folder ${osobny}.</small>` : (R.odpisz || (s.typ === 'odpowiedz' && !s.rozmowa)) && (r ? h`<p class="strona"><label for="oDo">Odpowie rozmowa</label><select id="oDo">${S.rozmowy.map((x) => opcja(x.id, x.nazwa, x === r))}</select></p><small>Ta rozmowa widzi cały folder ${r.folder}.</small>` : h`<small>Żadna rozmowa z Claude'em nie jest otwarta. Otwórz ją albo odpisz po swojemu, pytanie poczeka.</small>`)}
+        <button type="button" class="b1" data-a="tak" ${(R.odpisz && !osobny && !r) || !s.gotowa ? 'disabled' : ''}>${R.tak}</button><div class="rzad">${R.odpisz && h`<button type="button" class="b2" data-a="odpisz">Odpisz</button>`}<button type="button" class="b2" data-a="nie">${R.nie}</button></div></div>`}`; },
 
     puka: () => { const l = S.laczenie; return h`<div class="srodek"><div class="${l.etap === 'puka' ? 'pukanie' : ''}">${wyc(l.kod, 116, l.etap === 'puka' ? '' : 'szary')}</div><h2>${l.kod}</h2><p>${l.etap === 'puka' ? 'Czekam, aż druga osoba otworzy.' : 'Szukam tego komputera.'}</p><button type="button" class="b2" data-a="przerwij">Przerwij</button></div>`; },
 
