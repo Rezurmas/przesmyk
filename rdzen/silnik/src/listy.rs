@@ -77,7 +77,7 @@ impl Kontekst<'_> {
         nr: Nr,
         kolejny: u64,
         tekst: String,
-        zalaczniki: Vec<Zalacznik>,
+        mut zalaczniki: Vec<Zalacznik>,
         czlowiek: bool,
         przeciecie: Option<i64>,
     ) -> Result<()> {
@@ -86,6 +86,9 @@ impl Kontekst<'_> {
             return Ok(());
         }
         self.w.policz_list(o.id, czlowiek, None)?;
+        for z in &mut zalaczniki {
+            z.nazwa = crate::teksty::nazwa_pliku(&z.nazwa);
+        }
         let sam = o.tryb == Tryb::Sam && o.folder.is_some();
         let mut p = Pytanie {
             id: 0,

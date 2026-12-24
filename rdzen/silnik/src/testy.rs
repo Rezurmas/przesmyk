@@ -560,6 +560,28 @@ async fn luka_po_wycofanym_nie_zatrzymuje() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn wycofane_przed_odczytem_nie_zajmuje_skrzynki() {
+    let s = Swiat::nowy().await;
+    let tekst = "a".repeat(128 * 1024);
+    let nr = s.pyta(OLA, &tekst).await;
+    s.list(OLA, Nr::losowy(), 2, Tresc::Wycofane { ktore: vec![nr], wygasly: false }).await.unwrap();
+    s.chwila().await;
+    let baza = Baza::otworz(&s.plik).unwrap();
+    let p = baza.widok().pytanie(Kierunek::Od, O, &nr).unwrap().unwrap();
+    assert!(p.tekst.is_empty(), "pozostała treść nieprzeczytanego pytania");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn nazwa_zalacznika_ma_granice() {
+    let mut s = Swiat::nowy().await;
+    let z = Zalacznik { paczka: Nr::losowy(), nazwa: "a".repeat(5000), bajty: 1 };
+    let t = Tresc::Pytanie { tekst: "Co w pliku?".into(), zalaczniki: vec![z], czlowiek: true };
+    s.list(OLA, Nr::losowy(), 1, t).await.unwrap();
+    let x = s.sprawa(TypSprawy::Pytanie).await;
+    assert!(x.zalaczniki[0].nazwa.len() < 5000, "okno dostało pełną zbyt długą nazwę");
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn skrzynka_pelna_nic_nie_gubi() {
     let mut s = Swiat::nowy().await;
     for _ in 0..500 {

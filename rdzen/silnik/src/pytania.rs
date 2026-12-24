@@ -200,6 +200,9 @@ impl Kontekst<'_> {
     /// Kończy cudze pytanie po naszej stronie i zatrzymuje Claude'a, jeżeli właśnie nad nim pracuje.
     pub fn zapomnij_cudze(&mut self, p: &Pytanie, wynik: WynikPytania) -> Result<()> {
         self.w.zakoncz_pytanie(p.id, StanPytania::Koniec, wynik, None, self.teraz)?;
+        if matches!(p.stan, StanPytania::Zalaczniki | StanPytania::Czlowiek | StanPytania::Rozmowa | StanPytania::Kolejka) {
+            self.w.wyczysc_tresc(p.id)?;
+        }
         if self.pam.przebieg.as_ref().is_some_and(|x| x.pytanie == p.id) {
             self.zrob(Skutek::ZatrzymajClaude);
             self.zrob(Skutek::Automat);

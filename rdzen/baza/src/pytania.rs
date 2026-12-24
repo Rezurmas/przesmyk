@@ -178,6 +178,12 @@ impl Widok<'_> {
         Ok(())
     }
 
+    /// Wycofany przed odczytem list zostawia numer do rozpoznania powtórek, bez treści i nazw.
+    pub fn wyczysc_tresc(&self, id: i64) -> Result<()> {
+        self.execute("UPDATE pytania SET tekst = '', zalaczniki = '[]' WHERE id = ?1 AND stan = 'koniec'", [id])?;
+        Ok(())
+    }
+
     /// Zmienia sam stan. Sprawy zostają: ta sama karta mówi dalej o tym samym pytaniu, na przykład gdy doszły załączniki.
     pub fn stan_bez_spraw(&self, id: i64, stan: StanPytania, teraz: i64) -> Result<()> {
         self.prepare_cached("UPDATE pytania SET stan = ?2, zmiana = ?3 WHERE id = ?1")?.execute(params![id, stan, teraz])?;
@@ -221,7 +227,7 @@ impl Widok<'_> {
     pub fn skrzynka(&self, osoba: i64) -> Result<(u64, u64)> {
         let (ile, bajty): (i64, i64) = self
             .prepare_cached(
-                "SELECT count(*), coalesce(sum(length(CAST(tekst AS BLOB)) + coalesce(length(CAST(odpowiedz AS BLOB)), 0)), 0) FROM pytania
+                "SELECT count(*), coalesce(sum(length(CAST(tekst AS BLOB)) + length(CAST(zalaczniki AS BLOB)) + coalesce(length(CAST(odpowiedz AS BLOB)), 0)), 0) FROM pytania
                  WHERE osoba = ?1 AND stan <> 'koniec' AND ((kierunek = 0 AND stan <> 'oddane') OR (kierunek = 1 AND stan = 'gotowe'))",
             )?
             .query_row([osoba], |r| Ok((r.get(0)?, r.get(1)?)))?;
