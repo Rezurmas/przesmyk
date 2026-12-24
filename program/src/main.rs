@@ -1,0 +1,226 @@
+//! Program, który widzi właściciel: okno, ikona przy zegarze i cała reszta pod spodem.
+#![windows_subsystem = "windows"]
+
+mod ikony;
+mod okno;
+mod przejscie;
+mod system;
+mod zegar;
+
+use std::{
+    path::Path,
+    sync::Arc,
+    time::{Duration, SystemTime},
+};
+
+use anyhow::{Context, Result};
+use calosc::{Calosc, Ustawienia};
+use silnik::{Czasy, DoSystemu, Silnik, Wyjscia};
+use spotkanie::KatalogPkarr;
+use tauri::{AppHandle, Emitter, Manager, RunEvent, WindowEvent};
+use tokio::sync::{mpsc, watch};
+use tracing_appender::rolling::{RollingFileAppender, Rotation};
+use wspolne::{
+    okno::{StanOkna, Wynik},
+    profil::Profil,
+    rura::{Klient, Prosba},
+};
+
+fn main() {
+    if let Err(e) = uruchom() {
+        tracing::error!(blad = format!("{e:#}"), "program się nie uruchomił");
+        system::powiedz(&format!("Przesmyk się nie uruchomił.\n\n{e:#}"));
+        std::process::exit(1);
+    }
+}
+
+fn uruchom() -> Result<()> {
+    let profil = Profil::z_otoczenia()?;
+    if pokaz_pierwszy(&profil) {
+        return Ok(());
+    }
+    dziennik(&profil.folder_dziennika())?;
+    let rt = tokio::runtime::Builder::new_multi_thread().enable_all().build()?;
+    tauri::async_runtime::set(rt.handle().clone());
+    let ustawienia = Ustawienia {
+        profil: profil.clone(),
+        wersja: env!("CARGO_PKG_VERSION").into(),
+        przekazniki: siec::Przekazniki::publiczne(),
+        katalog: Arc::new(KatalogPkarr::publiczne()?),
+        mcp: std::env::current_exe().context("nie wiem, gdzie jest program")?.with_file_name("przesmyk-mcp.exe"),
+        claude: None,
+        zmienne: vec![],
+        czasy: Czasy::default(),
+    };
+    let (calosc, wyjscia) = match rt.block_on(calosc::uruchom(ustawienia)) {
+        Ok(x) => x,
+        // Dwa kliknięcia w ikonę naraz: ten drugi zdążył wystartować między sprawdzeniem a startem
+        Err(_) if pokaz_pierwszy(&profil) => return Ok(()),
+        Err(e) => return Err(e),
+    };
+    tracing::info!(wersja = env!("CARGO_PKG_VERSION"), "start");
+
+    let program = okno::Program { silnik: calosc.silnik.clone(), stan: wyjscia.stan.clone() };
+    let cicho = std::env::args().any(|a| a == system::CICHO);
+    let app = tauri::Builder::default()
+        .manage(program)
+        .manage(przejscie::Miejsce::default())
+        .invoke_handler(tauri::generate_handler![okno::stan, okno::polecenie, okno::podpowiedz, przejscie::pasek, przejscie::kartka, przejscie::z_karty])
+        .on_window_event(|w, e| {
+            // Zamknięcie okna tylko je chowa. Program kończy się z menu ikony przy zegarze.
+            if let WindowEvent::CloseRequested { api, .. } = e {
+                api.prevent_close();
+                if w.label() == okno::GLOWNE {
+                    let _ = w.hide();
+                }
+            }
+        })
+        .setup(move |app| {
+            let app = app.handle();
+            let ikona = zegar::postaw(app, &calosc.silnik)?;
+            let glowne = okno::utworz(app, &profil)?;
+            if !cicho {
+                okno::pokaz(&glowne);
+            }
+            // Bez przejścia listy dochodzą tak samo, tylko ich nie widać przy brzegu ekranu
+            if let Err(e) = przejscie::utworz(app, &profil) {
+                tracing::warn!(blad = %e, "nie ma okna przejścia");
+            }
+            podlacz(app, calosc, wyjscia, ikona, profil.nazwa.clone());
+            Ok(())
+        })
+        .build(tauri::generate_context!())
+        .context("okno się nie uruchomiło")?;
+    app.run(|_, e| {
+        if let RunEvent::ExitRequested { api, code: None, .. } = e {
+            api.prevent_exit();
+        }
+    });
+    Ok(())
+}
+
+/// Gdy program już działa na tym koncie, ma tylko pokazać okno.
+fn pokaz_pierwszy(profil: &Profil) -> bool {
+    Klient::polacz(&profil.rura, Duration::from_secs(1)).and_then(|mut k| k.zapytaj(&Prosba::PokazOkno)).is_ok()
+}
+
+/// Pisze tylko nasz kod. Biblioteki sieciowe wpisywałyby do dziennika adresy, więc milczą wszystkie, także te przyszłe.
+fn dziennik(folder: &Path) -> Result<()> {
+    let plik = RollingFileAppender::builder()
+        .rotation(Rotation::DAILY)
+        .filename_prefix("przesmyk")
+        .filename_suffix("log")
+        .max_log_files(7)
+        .build(folder)
+        .context("nie mogę pisać do folderu programu")?;
+    let nasze = ["przesmyk", "baza", "calosc", "klod", "pliki", "siec", "silnik", "spotkanie", "wspolne"];
+    let filtr = nasze.iter().fold("off".to_owned(), |f, n| f + "," + n + "=info");
+    tracing_subscriber::fmt().with_env_filter(filtr).with_ansi(false).with_writer(plik).init();
+    Ok(())
+}
+
+fn podlacz(app: &AppHandle, calosc: Calosc, w: Wyjscia, ikona: zegar::Ikona, profil: String) {
+    let Wyjscia { stan, ruch, system } = w;
+    tauri::async_runtime::spawn(pokazuj_stan(app.clone(), stan, ikona));
+    tauri::async_runtime::spawn(przejscie::prowadz(app.clone(), ruch));
+    tauri::async_runtime::spawn(pilnuj_uspienia(calosc.silnik.clone()));
+    tauri::async_runtime::spawn(sluchaj_silnika(app.clone(), calosc, system, profil));
+}
+
+async fn pokazuj_stan(app: AppHandle, mut stan: watch::Receiver<Arc<StanOkna>>, mut ikona: zegar::Ikona) {
+    loop {
+        let s = stan.borrow_and_update().clone();
+        ikona.odswiez(&s);
+        let _ = app.emit_to(okno::GLOWNE, "stan", &*s);
+        if stan.changed().await.is_err() {
+            return;
+        }
+    }
+}
+
+/// Podczas snu komputera zegary programu stoją, więc długa przerwa między dwoma krótkimi krokami to właśnie sen.
+async fn pilnuj_uspienia(silnik: Silnik) {
+    let krok = Duration::from_secs(5);
+    let mut ostatnio = SystemTime::now();
+    loop {
+        tokio::time::sleep(krok).await;
+        let teraz = SystemTime::now();
+        if teraz.duration_since(ostatnio).is_ok_and(|d| d > krok * 4) {
+            tracing::info!("komputer się obudził");
+            silnik.obudzony();
+        }
+        ostatnio = teraz;
+    }
+}
+
+async fn sluchaj_silnika(app: AppHandle, calosc: Calosc, mut system: mpsc::UnboundedReceiver<DoSystemu>, profil: String) {
+    while let Some(co) = system.recv().await {
+        let Some(glowne) = app.get_webview_window(okno::GLOWNE) else { continue };
+        let silnik = calosc.silnik.clone();
+        match co {
+            DoSystemu::Zakoncz => break,
+            DoSystemu::UkryjOkno => {
+                let _ = glowne.hide();
+            }
+            DoSystemu::PokazOkno { sprawa, odpisz } => {
+                okno::pokaz(&glowne);
+                let _ = glowne.emit_to(okno::GLOWNE, "pokaz", okno::Pokaz { sprawa, odpisz });
+            }
+            DoSystemu::Kopiuj(tekst) => oddaj(&app, blad(system::kopiuj(tekst), "Nie udało się skopiować. Spróbuj jeszcze raz.")),
+            DoSystemu::Autostart(tak) => oddaj(&app, blad(system::autostart(&profil, tak), "Windows nie zapisał tego ustawienia.")),
+            // Okno wyboru może stać otwarte godzinami, więc nie zatrzymuje pozostałych poleceń
+            DoSystemu::WybierzFolder { osoba } => {
+                let app = app.clone();
+                tauri::async_runtime::spawn(async move {
+                    let f = tauri::async_runtime::spawn_blocking(move || system::wybierz_folder(&glowne, "Folder dla Claude'a")).await;
+                    if let Ok(Some(f)) = f {
+                        oddaj(&app, silnik.wybrano_folder(osoba, f).await);
+                    }
+                });
+            }
+            DoSystemu::WybierzPliki { osoba, folder } => {
+                let app = app.clone();
+                tauri::async_runtime::spawn(async move {
+                    let p = tauri::async_runtime::spawn_blocking(move || {
+                        if folder {
+                            system::wybierz_folder(&glowne, "Folder do wysłania").into_iter().collect()
+                        } else {
+                            system::wybierz_pliki(&glowne, "Pliki do wysłania")
+                        }
+                    });
+                    if let Ok(p) = p.await
+                        && !p.is_empty()
+                    {
+                        oddaj(&app, silnik.wybrano_pliki(osoba, p).await);
+                    }
+                });
+            }
+        }
+    }
+    for o in app.webview_windows().into_values() {
+        let _ = o.hide();
+    }
+    zegar::schowaj(&app);
+    if tokio::time::timeout(Duration::from_secs(5), calosc.zamknij()).await.is_err() {
+        tracing::warn!("nie wszystko zdążyło się zamknąć");
+    }
+    tracing::info!("koniec");
+    app.exit(0);
+}
+
+fn blad(r: Result<()>, tekst: &str) -> Wynik {
+    match r {
+        Ok(()) => Wynik::default(),
+        Err(e) => {
+            tracing::warn!(blad = format!("{e:#}"), "polecenie dla Windows się nie udało");
+            Wynik { blad: Some(tekst.into()), ..Wynik::default() }
+        }
+    }
+}
+
+/// Odpowiedź na coś, co skończyło się dopiero po kliknięciu, na przykład wybór folderu.
+fn oddaj(app: &AppHandle, w: Wynik) {
+    if w.info.is_some() || w.blad.is_some() {
+        let _ = app.emit_to(okno::GLOWNE, "wynik", w);
+    }
+}

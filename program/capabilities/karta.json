@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "karta",
+  "description": "Karta z przyciskami. Może tylko to, co jest w `ZKarty`, i nie zmienia żadnych zgód.",
+  "windows": ["karta"],
+  "permissions": ["allow-z-karty", "core:event:allow-listen"]
+}

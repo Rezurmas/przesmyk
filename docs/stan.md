@@ -1,0 +1,76 @@
+# Co naprawdę sprawdzone
+
+Każdy warunek przyjęcia ma tu jeden wiersz. **Tak** znaczy: jest polecenie, które to sprawdza, i liczba, którą dało. Gdy czegoś nie da się sprawdzić na jednym komputerze, jest napisane, czego brakuje. Bez wpisu nic nie jest „gotowe”.
+
+## Etap 1. Program, który łączy
+
+| Warunek | Sprawdzone | Czym i z jakim wynikiem |
+|---|---|---|
+| 10 000 listów z zabijaniem programu w losowych chwilach i na granicach zapisu: żaden nie ginie, nie podwaja się i nie trafia źle | nie | |
+| 1000 jednoczesnych startów: zawsze to samo jedno połączenie po obu stronach | częściowo | `cargo test -p siec jednoczesny`: 1000 razy sama reguła w pamięci, 30 z 30 na prawdziwych połączeniach w obrębie jednego komputera |
+| Najwyżej 20 ms własnej pracy na list, razem z zapisem na dysk | nie | |
+| Odmowa zapory jest wyjaśniona w oknie | nie | |
+| Parowanie: te same słowa po obu stronach, podsłuch w środku widać | tak | `cargo test -p spotkanie`: 19 z 19, prawdziwe połączenia przez przekaźnik na jednym komputerze. Listy słów są ostateczne i pilnuje ich `cargo test -p wspolne wzorzec` |
+| Obcy nie poznaje adresu IP | tak | `cargo test -p siec drzwi_nie_zdradzaja_adresu` i `cargo test -p spotkanie wizytowka_bez_adresu_ip`, na jednym komputerze |
+| Dwa prawdziwe domy | nie | potrzebny drugi komputer |
+
+## Etap 2. Claude po obu stronach
+
+| Warunek | Sprawdzone | Czym i z jakim wynikiem |
+|---|---|---|
+| Pytanie i odpowiedź przez ograniczonego Claude'a wracają do właściwej rozmowy, także przy dwóch w jednym folderze | tak | `cargo test -p proby -- --ignored`: 8 z 8. Dwa kompletne programy na jednym komputerze, prawdziwe Claude Code po obu stronach, ale z udawanym modelem. Także dwa pytania naraz, pytanie do wyłączonego komputera i własne zasady oraz wtyczki właściciela |
+| Zmiana folderu albo usunięcie osoby niczego nie wypuszcza | nie | |
+| Próby wycieku z filtrem | nie | |
+| Prawdziwe Claude Code z wszystkimi wtyczkami, w zwykłym terminalu | częściowo | ta sama próba: dodanie i odłączenie wtyczki, obudzenie otwartej rozmowy późną odpowiedzią. Bez innych wtyczek i bez okna terminala |
+
+## Etap 3. Okno i przejście
+
+| Warunek | Sprawdzone | Czym i z jakim wynikiem |
+|---|---|---|
+| Główne okno wygląda jak makieta, ze wszystkimi ekranami | tak | `node narzedzia/sprawdz-okno.mjs`: 34 ekrany w dwóch wysokościach, także z bardzo długim i złośliwym imieniem. Prawdziwe okno obejrzane na jednym ekranie bez powiększenia |
+| Dwa programy poznają się i rozmawiają przez swoje okna | częściowo | ręczna próba 24.12.2026 na jednym komputerze, przez publiczne przekaźniki: poznanie po kodzie, pytanie, odpowiedź wpisana ręcznie, wstrzymanie, wznowienie i ponowne połączenie po starcie. Bez dwóch domów |
+| Przejście przy brzegu ekranu i karta | częściowo | `node narzedzia/sprawdz-przejscie.mjs`: 15 scen na udawanym zegarze, z prawej i z lewej strony, bez ruchu i bez karty graficznej. Rozłożona karta różni się od narysowanej o najwyżej 5 pikseli o niewidoczny odcień. Ręczna próba dwóch programów na jednym ekranie: okna stają przy właściwych brzegach i wracają poza ekran, karta staje w wyliczonym miejscu z właściwą treścią, miejsce obok niej należy do programu pod spodem, a klawiatura zostaje tam, gdzie była. Samego lotu w prawdziwym programie nikt jeszcze nie oglądał, a „Odpisz” nacisnął skrypt, nie myszka. Bez drugiego monitora, powiększenia ekranu i gier na pełnym ekranie |
+| Przypadkowe kliknięcie w wysuwającą się kartę nic nie robi | częściowo | ta sama próba: pierwsze pół sekundy nie liczy się, a potem przycisk wysyła dokładnie jedno polecenie. Wybór rozmowy na karcie nie był klikany w prawdziwym programie |
+| Da się obsłużyć samą klawiaturą | nie | |
+| Ruch nigdy nie wstrzymuje doręczenia | nie | |
+| 60 Hz i drugi monitor | nie | potrzebny inny monitor |
+
+## Etap 4. Pliki
+
+| Warunek | Sprawdzone | Czym i z jakim wynikiem |
+|---|---|---|
+| Plik 10 GB, z przerwaniami | nie | |
+| 100 000 małych plików | nie | |
+| Pełny dysk i dwie przesyłki naraz szanują zostawione miejsce | nie | |
+| Żadne dane pliku nie idą przez publiczny przekaźnik | nie | |
+| Załączniki do pytań | nie | |
+
+## Etap 5. Wydanie
+
+| Warunek | Sprawdzone | Czym i z jakim wynikiem |
+|---|---|---|
+| Instalacja i odinstalowanie na tym komputerze | nie | |
+| Czysty Windows | nie | potrzebny inny komputer |
+| W gotowym programie nie ma danych z komputera, na którym powstał | nie | |
+| Aktualizacje | nie | potrzebny klucz wydań, który tworzy właściciel |
+
+## Części sprawdzone osobno
+
+To jeszcze nie są warunki przyjęcia, tylko próby pojedynczych części, 24.12.2026.
+
+| Część | Wynik | Czego w tych próbach nie ma |
+|---|---|---|
+| Serce programu (`silnik`) | 56 z 56 | prawdziwej sieci, plików i Claude'a: są udawane |
+| Zapis na dysku (`baza`) | 10 z 10 | zabijania programu w losowych chwilach |
+| Łączenie (`siec`) | 55 z 55 | prawdziwych routerów, kart sieciowych, uśpienia i wielu godzin pracy |
+| Pierwsze spotkanie (`spotkanie`) | 19 z 19 | dwóch prawdziwych domów. Trzy publiczne serwery wizytówek przyjęły i oddały próbną (`--ignored`) |
+| Claude Code (`klod`) | 13 z 13 | prawdziwego modelu. Z prawdziwym programem `claude` sprawdza to paczka `proby` |
+| Wtyczka (`mcp`) | 7 z 7 | jak wyżej |
+
+## Czego jeszcze nie ma
+
+- Przesyłania plików. Okno, silnik i sieć są na nie gotowe, ale sam odczyt i zapis (`rdzen/pliki`) jest pusty, więc program uczciwie odmawia.
+- Instalatora i aktualizacji.
+- Próby z 10 000 listów i zabijaniem programu (`proby/src/main.rs`).
+- Rozpoznawania VPN-u i internetu z telefonu, z podpowiedzią, co zrobić.
+- Okna otwieranego przy zegarze i upuszczania plików na okno.

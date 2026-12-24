@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<title>Przesmyk</title>
+<meta name="description" content="Przesmyk połączy komputery w dwóch domach. Twój Claude zapyta Claude'a kolegi, a pliki polecą prosto z komputera na komputer. Program na Windows 11 jest w budowie.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#2A5AA6">
+<!-- Adres obrazka musi być pełny, bo czytają go obce serwery. Tylko tu wpisany jest adres tej strony, więc po zmianie domeny trzeba go poprawić. -->
+<meta property="og:type" content="website">
+<meta property="og:locale" content="pl_PL">
+<meta property="og:site_name" content="Przesmyk">
+<meta property="og:title" content="Twój Claude zapyta mojego">
+<meta property="og:description" content="Przesmyk połączy komputery w dwóch domach. Twój Claude zapyta Claude'a kolegi, a pliki polecą prosto z komputera na komputer. Program na Windows 11 jest w budowie.">
+<meta property="og:image" content="https://rezurmas.github.io/przesmyk/podglad.jpg">
+<meta property="og:image:type" content="image/jpeg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Napis: Twój Claude zapyta mojego. Obok koperta z czerwonym kwiatem wychodzi z okrągłego otworu obszytego białą koronką.">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Twój Claude zapyta mojego">
+<meta name="twitter:description" content="Przesmyk połączy komputery w dwóch domach. Twój Claude zapyta Claude'a kolegi, a pliki polecą prosto z komputera na komputer. Program na Windows 11 jest w budowie.">
+<link rel="icon" href="favicon.ico" sizes="32x32">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="preload" href="fonty/brygada-1918-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonty/brygada-1918-latin-ext.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="styl-makiety.css">
+<link rel="stylesheet" href="styl.css">
+<link rel="stylesheet" href="pliki.css">
+<script>
+// Film gra raz na odwiedziny. Decyzja zapada przed pierwszym narysowaniem strony, żeby nic nie mignęło.
+(() => {
+  const k = document.documentElement.classList, spokojnie = matchMedia('(prefers-reduced-motion: reduce)').matches; let byl = false;
+  try { byl = sessionStorage.getItem('przesmyk-film') === '1'; } catch {}
+  if (spokojnie) k.add('spokojnie'); else { k.add('ruch'); if (!byl && !location.hash) k.add('film'); }
+})();
+</script>
+</head>
+<body>
+
+<div id="droga">
+  <div id="stol">
+    <canvas id="tunel" aria-hidden="true"></canvas>
+    <div class="plan">
+      <img id="obraz" class="klisza" src="tunel/koniec.webp" width="1920" height="1080" alt="Z okrągłego otworu obszytego białą koronką wychodzi koperta z czerwonym kwiatem zamiast pieczęci. W głębi otworu widać papierowy tunel, a na jego końcu mały dom w słońcu.">
+      <div id="film" class="klisza" aria-hidden="true"><video muted playsinline preload="auto" poster="film/start.webp" width="1920" height="1080" tabindex="-1"><source src="film/otwarcie.webm" type='video/webm; codecs="av01.0.08M.10"'><source src="film/otwarcie.mp4" type="video/mp4"></video><i></i></div>
+    </div>
+    <header class="szyld">
+      <a class="znakF" href="#droga"><span id="ikonaGora" aria-hidden="true"></span>Przesmyk</a>
+      <nav aria-label="Menu strony"><a href="#jak">Pokaz</a><a href="#spotkanie">Połączenie</a><a href="#pliki">Pliki</a><a href="#pytania">Pytania</a><a href="https://github.com/Rezurmas/przesmyk">Kod na&nbsp;GitHubie</a></nav>
+    </header>
+    <div class="czolo">
+      <h1>Twój&nbsp;Claude <br>zapyta&nbsp;mojego.</h1>
+      <p>Przesmyk połączy komputery w&nbsp;dwóch domach. Odpowiedź wróci do Twojej rozmowy w&nbsp;Claude&nbsp;Code. Prześlecie też pliki.</p>
+      <div class="guz"><button type="button" class="glowny" id="zobacz">Zobacz pokaz</button><button type="button" class="cichy" id="odnowa" hidden>Film od nowa</button></div>
+      <p class="uwaga">Program na Windows&nbsp;11 jest w&nbsp;budowie.</p>
+    </div>
+    <button type="button" class="bilet" id="pomin">Pomiń film</button>
+  </div>
+</div>
+
+<main>
+<section id="jak" class="zloty" tabindex="-1" aria-labelledby="jakT">
+  <h2 id="jakT">„Jak to masz u&nbsp;siebie?”</h2>
+  <div class="widok"><div class="rama">
+    <div id="scena" data-ramki="pelne" role="group" aria-label="Dwa ekrany obok siebie: Twój i Kacpra">
+      <div class="monitor lewy"></div><div class="monitor prawy"></div>
+      <canvas id="gl" aria-hidden="true"></canvas>
+      <article class="karta" id="kartaA"><header><b></b><small></small></header><p></p><footer><span class="st"></span><span class="przyc"></span></footer></article>
+      <div id="etykieta"></div>
+      <article class="karta" id="kartaB"><header><b></b><small></small></header><p></p><footer><span class="st"></span><span class="przyc"></span></footer></article>
+    </div>
+    <div class="podpisy" aria-hidden="true"><span>U&nbsp;Ciebie</span><span>U&nbsp;Kacpra</span></div>
+  </div></div>
+  <div class="bilety sceny" role="group" aria-label="Wybierz scenę">
+    <button type="button" data-scena="pytanie" aria-pressed="false">Pytanie</button>
+    <button type="button" data-scena="plik" aria-pressed="false">Plik</button>
+    <button type="button" data-scena="spi" aria-pressed="false">Komputer śpi</button>
+    <button type="button" data-scena="pukanie" aria-pressed="false">Ktoś puka</button>
+  </div>
+  <p id="opis" aria-live="polite">Wybierz scenę.</p>
+</section>
+
+<section id="imie" aria-labelledby="imieT">
+  <canvas id="wycinanka" role="img" aria-label="Papierowa wycinanka komputera Miedziany Borsuk 4827"></canvas>
+  <h2 id="imieT" aria-live="polite"><span id="nazwaSlowa">Miedziany Borsuk</span> <span id="nazwaCyfry">4827</span></h2>
+  <p>Każdy komputer ma swój kod i&nbsp;swoją wycinankę.</p>
+  <button type="button" class="bilet" id="wytnij">Wytnij następną</button>
+</section>
+
+<section id="spotkanie" aria-labelledby="spotkanieT">
+  <div class="biurko">
+    <div id="okno" class="okno" role="group" aria-label="Okno aplikacji Przesmyk"></div>
+    <div class="zadania">
+      <svg class="obce" viewBox="0 0 132 24" width="132" height="24" aria-hidden="true"><g fill="#2F6FD0"><rect x="1" y="2" width="9" height="9" rx="1.5"/><rect x="12" y="2" width="9" height="9" rx="1.5"/><rect x="1" y="13" width="9" height="9" rx="1.5"/><rect x="12" y="13" width="9" height="9" rx="1.5"/></g><rect x="38" y="2" width="20" height="20" rx="5" fill="#8C98A8"/><rect x="73" y="2" width="20" height="20" rx="5" fill="#B4BDC9"/><rect x="108" y="2" width="20" height="20" rx="5" fill="#8C98A8"/></svg>
+      <button type="button" class="zasobnik" data-okno aria-expanded="true" aria-controls="okno" aria-label="Przesmyk, pokaż albo schowaj okno"><span class="ik20" aria-hidden="true"></span></button>
+      <span class="zegar">14:32<br>23.12.2026</span>
+    </div>
+  </div>
+  <div class="tekst">
+    <h2 id="spotkanieT">Czy to na&nbsp;pewno Kacper?</h2>
+    <ol class="etapy">
+      <li><button type="button" data-skok="glowny" aria-current="step">Kod</button><div class="wiecej"><div><p>Wstaw do okna kod Kacpra.</p><button type="button" class="bilet" id="wpisz">Nocna Wydra 1193</button></div></div></li>
+      <li><button type="button" data-skok="parowanie">Wspólny znak</button><div class="wiecej"><div><p>Zadzwońcie do siebie i&nbsp;porównajcie dużą wycinankę oraz trzy słowa.</p></div></div></li>
+      <li><button type="button" data-skok="tryb">Odpowiedzi</button><div class="wiecej"><div><p>Wybierz, kto odpowie na pytania Kacpra.</p></div></div></li>
+    </ol>
+  </div>
+</section>
+
+<section id="pliki" aria-labelledby="plikiT">
+  <h2 id="plikiT">Duży plik leci prosto od&nbsp;Kacpra</h2>
+  <p>Bez limitu rozmiaru. Po zerwaniu łącza wysyłanie samo się wznowi.</p>
+  <div id="plik"></div>
+</section>
+
+<section id="pytania" aria-labelledby="zasadyT">
+  <div class="pismo">
+    <div class="slowo">
+      <h2 id="zasadyT">Claude kolegi pyta. Nie&nbsp;wchodzi.</h2>
+      <p>Ty decydujesz, kto odpowie: Ty, Twój Claude albo nikt.</p>
+      <p>Gdy odpowiada sam Claude, może podać wszystko z&nbsp;folderu, który mu wskażesz.</p>
+    </div>
+    <div class="lista-pytan" role="group" aria-label="Pytania">
+      <details><summary>Kiedy będzie można go pobrać?</summary><p>Jeszcze nie wiadomo. Najtrudniejsze części przeszły próby na jednym komputerze, teraz kolej na dwa prawdziwe domy.</p></details>
+      <details><summary>Czym pokaz różni się od programu?</summary><p>Tutaj odpowiedź kładzie się w&nbsp;rozmowie. W&nbsp;programie papierowa karta zostanie nad oknem, a&nbsp;odpowiedź przeczyta i&nbsp;opisze Twój Claude.</p></details>
+      <details><summary>Czego potrzebujemy?</summary><p>Dwóch komputerów z&nbsp;Windows&nbsp;11 i&nbsp;Claude&nbsp;Code, każdy na swoim koncie. Automatyczna odpowiedź zużywa limit tej osoby, której Claude odpowiada.</p></details>
+      <details><summary>Co kolega może o&nbsp;mnie zobaczyć?</summary><p>Twoje listy, przesłane pliki i&nbsp;adres IP.</p><p>Jeśli pozwolisz Claude'owi odpowiadać od razu, trafić do kolegi może wszystko z&nbsp;wybranego folderu, a&nbsp;w&nbsp;najgorszym razie także adres e-mail Twojego konta Claude. Znane pliki z&nbsp;hasłami program pominie, ale nie rozpozna wszystkich, więc wskaż folder bez poufnych danych.</p><p>Po dwunastu listach z&nbsp;rzędu bez udziału człowieka rozmowa staje i&nbsp;czeka na Was.</p></details>
+      <details><summary>Kto może przeczytać nasze listy?</summary><p>Po drodze nikt, bo listy i&nbsp;pliki będą szyfrowane od komputera do komputera. Gdy nie uda się połączyć wprost, zaszyfrowane listy przekaże serwer pośredniczący, a&nbsp;pliki poczekają na bezpośrednie połączenie.</p><p>To, co czyta Claude, trafia do Anthropic jak w&nbsp;każdej innej rozmowie z&nbsp;nim.</p></details>
+      <details><summary>Ile potrwa przesłanie pliku?</summary><p>Decyduje wolniejsze z&nbsp;dwojga: wysyłanie u&nbsp;osoby, która daje plik, albo pobieranie u&nbsp;tej, która go bierze.</p><p>Czasy na tej stronie pochodzą z&nbsp;prób na udawanym łączu, na jednym komputerze.</p></details>
+    </div>
+  </div>
+</section>
+
+<section id="koniec" aria-labelledby="koniecT">
+  <div class="tekst">
+    <h2 id="koniecT">Wyślij komuś drugi koniec.</h2>
+    <div class="guz"><button type="button" class="glowny" id="kopiuj">Skopiuj link</button><a class="cichy" href="https://github.com/Rezurmas/przesmyk">Kod na&nbsp;GitHubie</a></div>
+    <p id="skopiowane" role="status"></p>
+  </div>
+  <div id="list" aria-hidden="true"><video muted playsinline preload="metadata" poster="film/list.webp" width="1040" height="732" tabindex="-1"><source src="film/list.webm" type='video/webm; codecs="av01.0.08M.10"'><source src="film/list.mp4" type="video/mp4"></video></div>
+</section>
+</main>
+
+<footer class="stopka">
+  <span id="ikonaDol" aria-hidden="true"></span>
+  <p>Przesmyk jest niezależny i&nbsp;nie jest produktem Anthropic. Postacie są wymyślone.</p>
+  <a class="cichy" href="https://github.com/Rezurmas/przesmyk">Kod na&nbsp;GitHubie</a>
+</footer>
+
+<script src="guziki.js"></script>
+<script src="ruch.js"></script>
+<script src="znaki.js"></script>
+<script src="pulpity.js"></script>
+<script src="ikona.js"></script>
+<script src="okno.js"></script>
+<script src="sceny.js"></script>
+<script src="wycinanka.js"></script>
+<script src="tunel.js"></script>
+<script src="pliki.js"></script>
+<script src="strona.js"></script>
+</body>
+</html>

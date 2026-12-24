@@ -1,0 +1,18 @@
+[package]
+name = "baza"
+description = "Trwały zapis Przesmyku: osoby, listy, zgody, limity"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+rusqlite.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+wspolne.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,167 @@
+/* Strona Przesmyku. Kobaltowy papier, z którego wycięto otwór; za nim złota druga strona. Kremowe są tylko rzeczy z papieru.
+   styl-makiety.css daje wygląd ekranów i okna aplikacji, ten plik wszystko dookoła. */
+/* Pismo leży na miejscu, razem z licencją. Polskie litery poza ó są w drugim pliku. */
+@font-face { font-family: "Brygada 1918"; font-style: normal; font-weight: 400 700; font-display: swap; src: url(fonty/brygada-1918-latin-ext.woff2) format("woff2"); unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+@font-face { font-family: "Brygada 1918"; font-style: normal; font-weight: 400 700; font-display: swap; src: url(fonty/brygada-1918-latin.woff2) format("woff2"); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+:root {
+  --kobalt: #2A5AA6; --granat: #14305F; --krem: #FFFBF1; --czerwien: #C23B2B; --zloto: #E0A030; --zloty-ark: #F0AE45; --zielen: #3F7F4E;
+  --pismo: "Brygada 1918", "Source Serif 4", Georgia, serif; --papier: url(tunel/papier.webp) 0 0 / 320px;
+  --bok: max(4.6vw, 22px); --odstep: clamp(112px, 12vw, 190px); --cien1: rgba(6, 18, 44, .5); --cien2: rgba(6, 18, 44, .36);
+  --ruch-papieru: cubic-bezier(.22, 1, .36, 1); --ruch-zmiany: cubic-bezier(.4, 0, .2, 1);
+}
+[hidden] { display: none !important; }
+html { scroll-padding-top: 24px; background: var(--kobalt); }
+body { background: var(--kobalt) var(--papier); color: var(--krem); font: 400 20px/1.45 var(--pismo); overflow-x: clip; }
+h1, h2 { font-family: var(--pismo); font-weight: 600; letter-spacing: -.014em; }
+h2 { font-size: clamp(33px, 3.7vw, 62px); line-height: 1.06; text-wrap: balance; }
+p { margin: 0; text-wrap: pretty; }
+a { color: inherit; }
+main button { cursor: pointer; }
+#spotkanie { scroll-margin-top: calc(6px - var(--odstep)); } #pliki, #pytania { scroll-margin-top: calc(46px - var(--odstep)); }
+:focus-visible { outline: 3px solid var(--krem); outline-offset: 4px; }
+
+/* ---------- przyciski z papieru ---------- */
+/* Główny: czerwony papier leży na białej koronce, jak otwór na dużym rysunku. Najechanie rozchyla koronkę, naciśnięcie wpycha papier w otwór. */
+.glowny { position: relative; isolation: isolate; margin: 14px; min-height: 56px; padding: 10px 31px 14px; border: 0; background: none; color: var(--krem); font: 600 21px/1.2 var(--pismo); }
+.glowny::before { content: ""; position: absolute; z-index: -1; inset: 0; border-radius: 99px; background: var(--czerwien) var(--papier); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .24), 0 1.5px 2.5px rgba(74, 14, 4, .6); transition: background-color .15s, box-shadow .16s; }
+.kor { position: absolute; z-index: -2; left: 0; top: 0; overflow: visible; pointer-events: none; fill: var(--krem); filter: drop-shadow(0 2px 1px var(--cien1)) drop-shadow(0 9px 7px var(--cien2)); transition: scale .28s var(--ruch-papieru); }
+.glowny:focus-visible { outline-offset: 18px; border-radius: 99px; } .glowny.udane::before { background-color: var(--zielen); }
+/* Bilet: kremowy papier oderwany po dziurkach. Najechanie odsłania pod nim złotą kartkę. */
+.bilet { position: relative; isolation: isolate; min-height: 52px; padding: 9px 29px 12px; border: 0; background: none; color: var(--granat); font: 600 20px/1.2 var(--pismo); filter: drop-shadow(0 1px 0 #D9CDB4) drop-shadow(0 6px 5px var(--cien2)); }
+.bilet::before { content: ""; position: absolute; z-index: -1; inset: 0; background: var(--krem) var(--papier); -webkit-mask: radial-gradient(circle 3.4px at 0 50%, #0000 95%, #000) 0 0 / 51% 10px no-repeat round, radial-gradient(circle 3.4px at 100% 50%, #0000 95%, #000) 100% 0 / 51% 10px no-repeat round; mask: radial-gradient(circle 3.4px at 0 50%, #0000 95%, #000) 0 0 / 51% 10px no-repeat round, radial-gradient(circle 3.4px at 100% 50%, #0000 95%, #000) 100% 0 / 51% 10px no-repeat round; }
+.bilet::after { content: ""; position: absolute; z-index: -2; inset: 4px 6px 0; background: var(--zloto) var(--papier); transition: translate .18s var(--ruch-papieru); }
+/* Cichy: sam napis przeszyty nitką */
+.cichy { min-height: 48px; padding: 8px 2px 12px; border: 0; color: inherit; font: 400 20px/1.2 var(--pismo); background: linear-gradient(90deg, currentColor 62%, transparent 0) 0 calc(100% - 9px) / 13px 2px repeat-x; transition: background-position .45s var(--ruch-papieru), color .15s; } a.cichy { display: inline-flex; align-items: center; text-decoration: none; white-space: nowrap; }
+/* Wybór jednego z kilku: pasek biletów z dziurkami, po którym jeździ granatowa opaska */
+.bilety { --kol: 4; position: relative; isolation: isolate; display: grid; grid-template-columns: repeat(var(--kol), minmax(0, 1fr)); filter: drop-shadow(0 9px 8px var(--cien2)); }
+.bilety::before { content: ""; position: absolute; z-index: -2; inset: 0; background: linear-gradient(#0000 calc(100% - 1.5px), #D9CDB4 0), var(--papier), var(--krem); -webkit-mask: radial-gradient(circle 2.7px, #0000 93%, #000) 16.6667% 0 / 25% 10px repeat round; mask: radial-gradient(circle 2.7px, #0000 93%, #000) 16.6667% 0 / 25% 10px repeat round; }
+.bilety > :is(button, label), .opaska span { position: relative; display: grid; align-content: center; justify-items: center; min-height: 56px; padding: 7px 10px 10px; border: 0; background: none; color: var(--granat); font: 600 20px/1.15 var(--pismo); text-align: center; cursor: pointer; }
+.bilety > :is(button, label)::before { content: ""; position: absolute; z-index: -1; inset: 6px 9px; border-radius: 3px; background: var(--zloto); opacity: 0; transition: opacity .15s; }
+.opaska { position: absolute; left: 0; top: -5px; width: calc(100% / var(--kol)); height: calc(100% + 10px); translate: calc(var(--i, 0) * 100%) 0; border-radius: 2px; box-shadow: 0 4px 7px -3px rgba(6, 18, 44, .5); pointer-events: none; opacity: 0; transition: translate .26s var(--ruch-papieru), opacity .12s; } .bilety.wybrane .opaska { opacity: 1; }
+.opaska > div { position: absolute; inset: 0; overflow: hidden; border-radius: 2px; background: linear-gradient(90deg, rgba(3, 10, 28, .22), #0000 3px, #0000 calc(100% - 3px), rgba(3, 10, 28, .22)), var(--papier), var(--granat); } .opaska span { color: var(--krem); }
+.opaska > div > div { position: absolute; left: 0; top: 5px; width: calc(100% * var(--kol)); height: calc(100% - 10px); display: grid; grid-template-columns: repeat(var(--kol), minmax(0, 1fr)); translate: calc(var(--i, 0) * -100% / var(--kol)) 0; transition: translate .26s var(--ruch-papieru); }
+.bilety > :is(button:focus-visible, label:has(:focus-visible)) { outline: 3px solid var(--granat); outline-offset: -9px; border-radius: 6px; } /* na opasce obwódka jest kremowa */
+.bilety:has(> [aria-pressed=true]:focus-visible, :checked:focus-visible) .opaska > div::after { content: ""; position: absolute; inset: 11px 7px; border: 3px solid var(--krem); border-radius: 5px; }
+@media (hover: hover) and (pointer: fine) {
+  .glowny:hover .kor { scale: var(--sx, 1.03) var(--sy, 1.1); } .bilet:hover::after { translate: 0 5px; }
+  .cichy:hover { background-position: 26px calc(100% - 9px); color: #FFDC96; } .bilety > :is(button, label):hover::before { opacity: .26; }
+}
+.glowny:active::before { box-shadow: inset 0 6px 8px -1px rgba(60, 8, 0, .72), inset 0 0 0 1px rgba(60, 8, 0, .22); transition-duration: .06s; } .glowny:active .kor { scale: .985 .95; transition-duration: .07s; }
+.bilet:active::after { translate: 0 0; transition-duration: .06s; } .bilet:active { filter: drop-shadow(0 1px 0 #D9CDB4) drop-shadow(0 2px 2px var(--cien2)); } .bilety > button:active::before { opacity: .5; transition-duration: .05s; }
+.guz { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 22px; }
+.guz .glowny, .tekst .glowny { margin-left: 15px; } /* koronka, a nie czerwony papier, trzyma lewy brzeg napisów */
+
+/* ---------- pierwszy ekran i droga na drugą stronę ---------- */
+#stol { position: relative; height: 100svh; min-height: 600px; overflow: clip; container-type: size; }
+.ruch #droga { height: 210svh; min-height: 1260px; } .ruch #stol { position: sticky; top: 0; }
+.bezgl #droga { height: auto !important; min-height: 0 !important; }
+#tunel { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; } .tunel-gotowy #tunel { opacity: 1; }
+.plan { --r: min(36cqh, 20.25cqw); --cx: calc(100cqw - .69 * var(--r)); --cy: 54cqh; position: absolute; inset: 0; pointer-events: none; }
+.klisza { position: absolute; width: calc(4.9335 * var(--r)); height: calc(2.77509 * var(--r)); left: calc(var(--cx) - 2.46675 * var(--r)); top: calc(var(--cy) - 1.387545 * var(--r)); max-width: none; display: block; }
+.tunel-gotowy #obraz { visibility: hidden; }
+#film { display: none; overflow: hidden; transform-origin: 0 0; background: #E8B25C; transition: opacity .3s; } .film #film { display: block; } #film.znika { opacity: 0; }
+#film video { position: absolute; inset: 0; width: 100%; height: 100%; display: block; object-fit: fill; }
+#film i { position: absolute; inset: 0; background: linear-gradient(90deg, var(--kobalt) .4%, transparent 7%, transparent 93%, var(--kobalt) 99.6%), linear-gradient(var(--kobalt) .4%, transparent 9%, transparent 91%, var(--kobalt) 99.6%); }
+.film #obraz, .film #tunel { visibility: hidden; } .film.siada #tunel { visibility: visible; } .film.siada:not(.tunel-gotowy) #obraz { visibility: visible; }
+/* bilet wsunięty zza prawego brzegu ekranu */
+#pomin { display: none; position: absolute; right: -8px; bottom: 30px; z-index: 4; min-height: 52px; padding: 9px 36px 12px 28px; transition: translate .18s var(--ruch-papieru); } #pomin::after { display: none; } #pomin:hover { translate: -6px 0; } #pomin:active { translate: -1px 0; }
+#pomin::before { -webkit-mask: radial-gradient(circle 3.4px at 0 50%, #0000 95%, #000) 0 0 / 100% 10px no-repeat round; mask: radial-gradient(circle 3.4px at 0 50%, #0000 95%, #000) 0 0 / 100% 10px no-repeat round; } #pomin:focus-visible { outline: 3px solid var(--granat); outline-offset: -8px; }
+.film:not(.siada) #pomin { display: block; } #odnowa.czeka { visibility: hidden; }
+
+.szyld { position: absolute; z-index: 3; left: var(--bok); right: var(--bok); top: 22px; display: flex; align-items: center; justify-content: space-between; gap: 20px; }
+.znakF { display: flex; align-items: center; gap: 13px; font: 600 27px/1 var(--pismo); text-decoration: none; min-height: 48px; }
+.szyld nav { display: flex; gap: 6px 34px; } .szyld nav a { position: relative; display: inline-flex; align-items: center; min-height: 44px; text-decoration: none; font-size: 20px; white-space: nowrap; }
+.szyld nav a::after { content: ""; position: absolute; left: 0; right: 0; bottom: 5px; height: 2px; background: linear-gradient(90deg, currentColor 62%, transparent 0) 0 0 / 13px 2px repeat-x; clip-path: inset(0 100% 0 0); transition: clip-path .24s var(--ruch-papieru); } .szyld nav a:is(:hover, :focus-visible)::after { clip-path: inset(0); }
+.czolo { --miejsce: calc(100cqw - 2.674 * min(36cqh, 20.25cqw) - var(--bok) - 26px); /* tekst kończy się przed kopertą */ position: absolute; z-index: 2; left: var(--bok); top: 52cqh; translate: 0 -50%; width: max-content; max-width: var(--miejsce); }
+.czolo h1 { font-size: min(5.65cqw, 12cqh, 104px); line-height: .98; letter-spacing: -.024em; }
+.czolo p { font-size: clamp(19px, 1.5cqw, 25px); line-height: 1.42; margin: 1.05em 0 1em; max-width: 24em; text-wrap: balance; } .czolo .uwaga { font-size: 17px; margin: 14px 0 0; color: #D5E0F2; }
+.szyld, .czolo { transition: opacity .32s var(--ruch-papieru); } .film:not(.siada) :is(.szyld, .czolo) { opacity: 0; }
+
+/* ---------- złota druga strona ---------- */
+.zloty { justify-content: center; --cien1: rgba(94, 50, 0, .5); --cien2: rgba(94, 50, 0, .38); scroll-margin-top: -26px; /* link z #jak ma trafić w sam koniec tunelu, inaczej ta część zostałaby półprzezroczysta */ position: relative; z-index: 1; display: flex; flex-direction: column; align-items: center; color: var(--granat); padding: clamp(22px, 3.7svh, 48px) var(--bok) clamp(40px, 7svh, 84px); outline: none; background: var(--zloty-ark) var(--papier); }
+.ruch:not(.bezgl) .zloty { margin-top: max(-100svh, -100vh); min-height: max(100svh, 600px); background-color: transparent; background-image: none; } .ruch .zloty.jest { background: var(--zloty-ark) var(--papier); }
+.zloty :focus-visible { outline-color: var(--granat); }
+.zloty::after { content: ""; position: absolute; left: 0; right: 0; top: calc(100% - 1px); height: 74px; background: url(tunel/brzeg-zloty.webp) 50% 0 / auto 100% repeat-x; pointer-events: none; }
+.zloty h2 { text-align: center; }
+.widok { width: 100%; } .rama { margin: clamp(14px, 2.6svh, 28px) auto 0; width: min(100%, calc((100svh - 292px) * 2.36), 1440px); min-width: min(100%, 620px); }
+#scena { height: auto; aspect-ratio: 2.36; } #scena.nieruchoma { background: url(tunel/pokaz.webp) 50% 50% / 100% 100% no-repeat; } #scena.nieruchoma > * { visibility: hidden; }
+.monitor { background: linear-gradient(#24477F, #14305F 9%); box-shadow: 0 20px 24px -14px rgba(88, 44, 0, .55), 0 2px 0 #0C2145; }
+.monitor.lewy, .monitor.prawy { border-radius: 9px; }
+.podpisy { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 10px; text-align: center; font: 400 18px/1.3 var(--pismo); }
+.sceny { width: min(100%, 800px); margin-top: 14px; }
+#opis { max-width: none; margin-top: 17px; min-height: 1.3em; font-size: clamp(21px, 1.75vw, 26px); line-height: 1.3; text-align: center; }
+
+/* ---------- wycinanka: spokojna przerwa, wszystko na środku ---------- */
+#imie { display: flex; flex-direction: column; align-items: center; text-align: center; padding: clamp(92px, min(11vw, 16svh), 170px) var(--bok) 0; }
+#wycinanka { width: min(100%, clamp(400px, 43vw, 660px), 70svh); aspect-ratio: 4 / 3; display: block; }
+#imie h2 { margin-top: 4px; } #nazwaCyfry { font-weight: 400; color: #D5E0F2; white-space: nowrap; } #imie p { margin: 12px 0 26px; }
+
+/* ---------- pierwsze spotkanie: okno i trzy etapy ---------- */
+#spotkanie { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr); gap: clamp(34px, 6vw, 110px); align-items: center; padding: var(--odstep) var(--bok) 0 0; }
+.biurko { border-radius: 0 6px 6px 0; height: 740px; color: #302D29; font: 16px/1.5 var(--ui); background: linear-gradient(155deg, #F6CB6B, #E98B36 72%, #CF5631); box-shadow: 0 26px 30px -18px rgba(6, 18, 44, .8), 0 3px 0 #0F2A57; } .okno, .zadania { font-family: var(--ui); } .okno h2 { letter-spacing: 0; text-wrap: wrap; }
+.okno :focus-visible, .zadania :focus-visible { outline-color: #2C5AA0; outline-offset: 2px; }
+.etapy { list-style: none; counter-reset: etap; margin: clamp(22px, 2.6vw, 40px) 0 0; padding: 0; min-height: 326px; }
+.etapy li { counter-increment: etap; position: relative; padding-left: 66px; }
+.etapy li::before { content: counter(etap); position: absolute; left: 0; top: 6px; display: grid; place-items: center; width: 44px; height: 44px; padding-bottom: 3px; border: 2px solid #C5D5EF; border-radius: 50%; font-weight: 600; font-size: 22px; line-height: 1; transition: background-color .18s, color .18s, border-color .18s; }
+.etapy li:not(:last-child)::after { content: ""; position: absolute; left: 21px; top: 58px; bottom: 0; border-left: 3px dotted rgba(255, 251, 241, .45); }
+.etapy li > button { min-height: 56px; padding: 4px 10px 6px 0; position: relative; border: 0; background: none; color: #E5ECF8; font: 600 clamp(25px, 2.05vw, 32px)/1.2 var(--pismo); text-align: left; }
+.etapy li:has([aria-current])::before { background: var(--krem); border-color: var(--krem); color: var(--granat); } .etapy li > button[aria-current] { color: var(--krem); }
+.etapy li > button::after { content: ""; position: absolute; left: 0; right: 10px; bottom: 7px; height: 2px; background: linear-gradient(90deg, currentColor 62%, transparent 0) 0 0 / 13px 2px repeat-x; clip-path: inset(0 100% 0 0); transition: clip-path .24s var(--ruch-papieru); }
+@media (hover: hover) and (pointer: fine) { .etapy li > button:not([aria-current]):hover::after { clip-path: inset(0); } .etapy li:has(> button:not([aria-current]):hover)::before { background: rgba(255, 251, 241, .16); } }
+.wiecej { display: grid; grid-template-rows: 0fr; transition: grid-template-rows .28s var(--ruch-papieru) .04s; } .wiecej > div { overflow: hidden; visibility: hidden; opacity: 0; transition: opacity .07s, visibility 0s .32s; } .wiecej p { max-width: 24em; padding-bottom: 14px; } .wiecej .bilet { margin: 0 0 24px 2px; }
+.etapy li:has([aria-current]) .wiecej { grid-template-rows: 1fr; } .etapy li:has([aria-current]) .wiecej > div { visibility: visible; opacity: 1; transition: opacity .18s .14s; }
+
+/* ---------- plik ---------- */
+#pliki { padding: var(--odstep) 0 0; } #pliki > :is(h2, p) { padding: 0 var(--bok); } #pliki > p { margin-top: 12px; } #plik { margin-top: clamp(18px, 2.4vw, 36px); }
+
+/* ---------- jedna kartka: zasady i pytania ---------- */
+#pytania { padding: var(--odstep) var(--bok) 0; }
+.pismo { position: relative; isolation: isolate; display: grid; grid-template-columns: minmax(0, .8fr) minmax(0, 1fr); gap: 34px clamp(34px, 6vw, 96px); align-items: start; max-width: 1240px; margin: 0 auto; color: var(--granat); padding: clamp(44px, 5.4vw, 84px) clamp(26px, 5.4vw, 88px) clamp(44px, 5vw, 78px); }
+.pismo::after { content: ""; position: absolute; inset: 0; z-index: -1; rotate: -.6deg; background: var(--krem) var(--papier); box-shadow: 0 2px 0 #D9CDB4, 0 30px 34px -20px rgba(6, 18, 44, .8), 0 6px 12px -4px rgba(6, 18, 44, .35); } /* krzywo leży sam papier, litery zostają równe i ostre */
+.pismo::before { content: ""; position: absolute; width: 96px; height: 96px; right: clamp(20px, 5vw, 76px); top: -42px; rotate: 9deg; background: url(tunel/pieczec.webp) 0 0 / contain no-repeat; }
+.pismo :focus-visible { outline-color: var(--granat); }
+.slowo p { margin-top: 16px; font-size: clamp(20px, 1.6vw, 23px); max-width: 17em; }
+.lista-pytan { margin-top: -10px; } .lista-pytan details { color: inherit; } .lista-pytan details + details { border-top: 2px dotted rgba(20, 48, 95, .34); }
+.lista-pytan summary { list-style: none; display: flex; justify-content: space-between; align-items: center; gap: 20px; min-height: 58px; padding: 10px 0 13px; font: 600 clamp(20px, 1.6vw, 23px)/1.25 var(--pismo); text-wrap: balance; cursor: pointer; } .lista-pytan summary::-webkit-details-marker { display: none; }
+.lista-pytan summary::after { content: ""; flex: none; width: 17px; height: 11px; background: var(--czerwien); clip-path: polygon(0 0, 100% 0, 50% 100%); transition: rotate .26s var(--ruch-papieru); } .lista-pytan details[open] summary::after { rotate: 180deg; }
+.lista-pytan details p { font-size: 18.5px; line-height: 1.5; padding: 0 34px 12px 0; } .lista-pytan details p:last-child { padding-bottom: 22px; }
+@supports selector(::details-content) {
+  :root { interpolate-size: allow-keywords; }
+  .lista-pytan details::details-content { block-size: 0; overflow: clip; opacity: 0; transition: block-size .19s var(--ruch-zmiany), opacity .12s, content-visibility .19s allow-discrete; }
+  .lista-pytan details[open]::details-content { block-size: auto; opacity: 1; transition: block-size .28s var(--ruch-papieru), opacity .17s .05s, content-visibility .28s allow-discrete; }
+}
+
+/* ---------- koniec ---------- */
+#koniec { position: relative; display: grid; grid-template-columns: minmax(0, .8fr) minmax(0, 1.25fr); gap: 20px clamp(24px, 4vw, 70px); align-items: center; padding: clamp(84px, 8vw, 130px) var(--bok) 0; overflow-x: clip; }
+#koniec h2 { max-width: 9em; margin-bottom: 16px; }
+/* koperta jest nagrana na tym samym kobalcie; brzegi rozpływają się w papier strony, z prawej wylatuje poza ekran */
+#list { margin-right: calc(-1 * var(--bok)); aspect-ratio: 1040 / 732; } #list video { width: 100%; height: 100%; display: block; -webkit-mask: linear-gradient(90deg, transparent, #000 5%), linear-gradient(transparent, #000 6%, #000 97.5%, transparent); -webkit-mask-composite: source-in; mask: linear-gradient(90deg, transparent, #000 5%), linear-gradient(transparent, #000 6%, #000 97.5%, transparent); mask-composite: intersect; transition: opacity .25s; } #list.pusta video { opacity: 0; } #skopiowane { min-height: 1.45em; margin-top: 8px; font-size: 18px; } .adres { user-select: all; overflow-wrap: anywhere; }
+.stopka { display: flex; gap: 20px; align-items: center; padding: 22px var(--bok) 40px; color: #D5E0F2; } #ikonaDol { flex: none; } .stopka p { font-size: 17px; } .stopka .cichy { flex: none; margin-left: auto; font-size: 17px; }
+
+@media (max-width: 1180px) { .bilety > :is(button, label), .opaska span { font-size: 19px; } .sceny { width: min(100%, 720px); } }
+@media (max-width: 960px) { .szyld nav { column-gap: 24px; } }
+
+/* Telefon i wąskie okno: tekst u góry, otwór pod nim */
+@media (max-width: 860px), (max-aspect-ratio: 1/1) {
+  .plan { --r: min(38cqw, 25cqh, 330px, (100cqh - 416px) / 2.24); /* na niskim telefonie koronka ustępuje napisom */ --cx: calc(100cqw - .7 * var(--r)); --cy: calc(100cqh - 1.2 * var(--r)); }
+  #stol { min-height: 640px; } .ruch #droga { min-height: 1344px; }
+  .czolo { --miejsce: calc(100cqw - 2 * var(--bok)); top: 92px; translate: 0 0; } .czolo h1 { font-size: min(12.4cqw, 7cqh, 76px); } .czolo p { margin: .8em 0 .7em; font-size: clamp(18px, 2.5cqw, 24px); } .czolo .uwaga { margin-top: 6px; } .czolo .guz { gap: 6px 14px; } .czolo .guz button { white-space: nowrap; }
+  .szyld nav { display: none; }
+  #spotkanie, .pismo, #koniec { grid-template-columns: minmax(0, 1fr); }
+  /* jeden ekran naraz, drugi wystaje; obraz przesuwa się za kopertą */
+  .widok { overflow: clip; width: auto; align-self: stretch; margin: 0 calc(-1 * var(--bok)); padding-bottom: 4px; --mon: 118vw; } .rama { width: calc(2 * var(--mon) + 14px); min-width: 0; margin-left: 0; translate: calc(100vw - var(--mon) - 40px) 0; transition: translate .7s cubic-bezier(.5, 0, .2, 1); } .rama.druga { translate: calc(26px - var(--mon)) 0; } #scena { aspect-ratio: auto; height: min(94vw, 54svh, 560px); }
+  .podpisy span:first-child { text-align: right; padding-right: 30px; } .podpisy span:last-child { text-align: left; padding-left: 30px; }
+  #spotkanie { padding-right: 0; gap: 26px; } #spotkanie .tekst { order: -1; padding: 0 var(--bok); } .biurko { border-radius: 0; height: 740px; } .etapy { min-height: 0; } .wiecej .bilet { margin-bottom: 12px; }
+  #koniec { justify-items: center; text-align: center; padding-top: 70px; } #koniec .tekst { order: 2; justify-items: center; } #koniec h2 { max-width: none; } #koniec .glowny { margin-left: 14px; } #koniec .guz { justify-content: center; } #list { width: min(118%, 640px); margin: 0 -9%; translate: 8% 0; }
+  .slowo p { max-width: 24em; } .pismo { gap: 22px; } .lista-pytan { margin-top: 0; }
+}
+@media (max-width: 620px) {
+  .bilety { --kol: 2; } .bilety::before { -webkit-mask: radial-gradient(circle 2.7px, #0000 93%, #000) 50% 0 / 50% 10px repeat round, radial-gradient(circle 2.7px, #0000 93%, #000) 0 50% / 10px 50% round repeat; -webkit-mask-composite: source-in; mask: radial-gradient(circle 2.7px, #0000 93%, #000) 50% 0 / 50% 10px repeat round, radial-gradient(circle 2.7px, #0000 93%, #000) 0 50% / 10px 50% round repeat; mask-composite: intersect; }
+  .opaska { height: calc(50% + 6px); top: -3px; translate: calc(var(--ix, 0) * 100%) calc(var(--iy, 0) * (100% - 6px)); } .opaska > div > div { top: 3px; height: calc(200% - 12px); grid-template-rows: 1fr 1fr; translate: calc(var(--ix, 0) * -50%) calc(var(--iy, 0) * -50%); } .bilety > :is(button, label), .opaska span { font-size: 18.5px; min-height: 52px; }
+  .glowny { min-height: 52px; font-size: 19px; padding: 9px 25px 12px; } .guz .glowny, .tekst .glowny { margin-left: 13px; } .czolo .guz { gap: 6px 8px; } .czolo .guz .glowny { margin-right: 12px; } .cichy { font-size: 18px; } .bilet { font-size: 19px; }
+  .zloty { padding: 26px var(--bok) 72px; } .zloty h2 { font-size: clamp(26px, 8.4vw, 33px); } #spotkanie h2:not(.okno h2) { font-size: clamp(24px, 7.5vw, 33px); } .rama { margin-top: 14px; } .podpisy { font-size: 17px; margin-top: 8px; } #opis { min-height: 2.6em; margin-top: 14px; font-size: 20px; }
+  #wycinanka { width: min(100%, 340px, 56svh); } .pismo { margin: 0 -8px; } .pismo::before { width: 76px; height: 76px; top: -34px; } .lista-pytan details p { padding-right: 0; } .stopka { align-items: flex-start; display: grid; grid-template-columns: auto minmax(0, 1fr); row-gap: 6px; } .stopka .cichy { grid-column: 2; justify-self: start; margin: 0; }
+}
+@media (max-width: 345px) { .czolo .guz .glowny, .czolo .guz .cichy { font-size: 16px; } .czolo .guz .glowny { padding-inline: 16px; } }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition-duration: 0s !important; transition-delay: 0s !important; } }
+@media (prefers-reduced-motion: reduce) { .lista-pytan details::details-content { transition: none !important; } }

@@ -1,0 +1,22 @@
+[package]
+name = "calosc"
+description = "Składa części w działający program, jeszcze bez okien"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+async-trait.workspace = true
+baza.workspace = true
+bytes.workspace = true
+klod.workspace = true
+siec.workspace = true
+silnik.workspace = true
+spotkanie.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+wspolne.workspace = true
+
+[lints]
+workspace = true

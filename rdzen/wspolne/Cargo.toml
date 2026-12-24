@@ -1,0 +1,28 @@
+[package]
+name = "wspolne"
+description = "Styki części Przesmyku: kod, tożsamość, wiadomości, potok i stan okna"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+argon2.workspace = true
+async-trait.workspace = true
+blake3.workspace = true
+bytes.workspace = true
+data-encoding.workspace = true
+ed25519-dalek.workspace = true
+rand.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+windows-sys = { workspace = true, features = [
+  "Win32_Foundation", "Win32_Security", "Win32_Security_Authorization", "Win32_Security_Cryptography",
+  "Win32_Storage_FileSystem", "Win32_System_Memory", "Win32_System_Pipes", "Win32_System_Threading",
+  "Win32_System_Com", "Win32_UI_Shell",
+] }
+
+[lints]
+workspace = true

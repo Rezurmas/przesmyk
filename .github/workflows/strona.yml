@@ -1,0 +1,57 @@
+# Wystawia folder strona na GitHub Pages.
+# Rusza samo, gdy na gałęzi main zmieni się coś w tym folderze, albo ręcznie z zakładki Actions.
+# Opis krok po kroku: docs/wystawienie-strony.md
+name: Strona
+
+on:
+  push:
+    branches: [main]
+    paths: ['strona/**']
+  workflow_dispatch:
+
+# Na początku żadnych uprawnień. Każde zadanie dostaje tylko te, bez których nie zadziała.
+permissions: {}
+
+# Naraz trwa jedno wystawianie. Następne czeka, aż to się skończy.
+concurrency:
+  group: strona
+  cancel-in-progress: false
+
+jobs:
+  spakuj:
+    name: Spakuj folder strona
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read # pobranie plików z repozytorium
+      pages: read # sprawdzenie, czy strona jest włączona w ustawieniach
+    steps:
+      - name: Pobierz pliki
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      # Bez wyboru „GitHub Actions” w Settings, Pages ten krok kończy się błędem
+      - name: Sprawdź ustawienia Pages
+        uses: actions/configure-pages@v6
+
+      - name: Spakuj
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: strona
+
+  wystaw:
+    name: Wystaw stronę
+    needs: spakuj
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      pages: write # wystawienie strony
+      id-token: write # dowód, że robi to właśnie to repozytorium
+    environment:
+      name: github-pages
+      url: ${{ steps.wystawienie.outputs.page_url }}
+    steps:
+      - name: Wystaw
+        id: wystawienie
+        uses: actions/deploy-pages@v5

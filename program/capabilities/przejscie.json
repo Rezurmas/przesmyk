@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "przejscie",
+  "description": "Animacja przy brzegu ekranu. Może tylko przesuwać siebie i kartę.",
+  "windows": ["przejscie"],
+  "permissions": ["allow-pasek", "allow-kartka", "core:event:allow-listen"]
+}

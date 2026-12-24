@@ -1,0 +1,3 @@
+# Roboty mogą czytać całą stronę
+User-agent: *
+Allow: /

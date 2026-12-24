@@ -1,0 +1,74 @@
+[workspace]
+resolver = "3"
+members = [
+  "rdzen/wspolne", "rdzen/baza", "rdzen/siec", "rdzen/spotkanie", "rdzen/pliki", "rdzen/klod", "rdzen/silnik", "rdzen/calosc",
+  "mcp", "program", "proby",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.95"
+publish = false
+
+[workspace.dependencies]
+wspolne = { path = "rdzen/wspolne" }
+baza = { path = "rdzen/baza" }
+siec = { path = "rdzen/siec" }
+spotkanie = { path = "rdzen/spotkanie" }
+pliki = { path = "rdzen/pliki" }
+klod = { path = "rdzen/klod" }
+silnik = { path = "rdzen/silnik" }
+calosc = { path = "rdzen/calosc" }
+
+anyhow = "1"
+arboard = { version = "3.7", default-features = false }
+argon2 = "0.6"
+async-trait = "0.1"
+blake3 = "1.8"
+bytes = "1"
+data-encoding = "2.11"
+ed25519-dalek = "3"
+futures = { version = "0.3", default-features = false, features = ["std"] }
+# Sieć przypięta na sztywno: zmiana wersji to osobna, świadoma decyzja i powtórka prób.
+iroh = { version = "=1.7.0", features = ["unstable-net-report"] }
+iroh-relay = { version = "=1.7.0", features = ["server"] }
+n0-future = "0.3"
+noq = "=1.7.0"
+noq-proto = "=1.7.0"
+rand = "0.9"
+rfd = { version = "0.18", default-features = false }
+rusqlite = { version = "0.43", features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+# Tauri bez swojego narzędzia: `cargo build -p przesmyk` daje gotowy program, strony okien są w środku.
+tauri = { version = "2.13", features = ["custom-protocol", "tray-icon"] }
+tauri-build = "2.8"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "net", "io-util", "fs", "process"] }
+tokio-util = { version = "0.7", features = ["rt"] }
+tracing = "0.1"
+tracing-appender = "0.2"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+vodozemac = "0.12"
+windows-sys = "0.61"
+zstd = "0.14"
+
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "warn"
+
+[workspace.lints.clippy]
+await_holding_lock = "deny"
+
+# Komputer budujący ma mało wolnej pamięci: mało danych do debugowania, a ciężkie liczenie zawsze zoptymalizowane.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+opt-level = 2
+debug = false
+
+[profile.release]
+codegen-units = 8
+lto = false
+strip = true

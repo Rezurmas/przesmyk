@@ -1,0 +1,68 @@
+// Gra wszystkie ruchy przy brzegu ekranu na udawanym zegarze i zatrzymuje je w wybranych chwilach.
+// Użycie: node narzedzia/sprawdz-przejscie.mjs [folder na obrazki]
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { otworz } from './przegladarka.mjs';
+
+const OBRAZKI = process.argv[2], P = await otworz(); let klopoty = 0; const zle = (t) => { klopoty++; console.log('  ' + t); };
+// Zegar rusza się tylko na polecenie, więc każda próba daje te same obrazy
+const ZEGAR = `{let T=1000,n=0;const R=new Map(),C=new Map();performance.now=()=>T;requestAnimationFrame=(f)=>(R.set(++n,f),n);cancelAnimationFrame=(i)=>R.delete(i);setTimeout=(f,ms=0)=>(C.set(++n,{f,k:T+ms}),n);clearTimeout=(i)=>C.delete(i);
+  window.__dalej=async(ms)=>{const k=T+ms;while(T<k-.01){T+=1000/60;for(const[i,c]of[...C])if(c.k<=T){C.delete(i);c.f()}const r=[...R.values()];R.clear();for(const f of r)f(T);for(let i=0;i<40;i++)await null}};window.__klatek=()=>R.size}`;
+const TAURI = `window.__w=[];window.__z={};window.__TAURI__={core:{invoke:async(n,a)=>{__w.push([n,a])}},event:{listen:async(n,f)=>{__z[n]=f}}};`;
+const OLA = 'Srebrna Czapla 5520', JA = 'Miedziany Borsuk 4827', ZLE = '<img src=x class=zlosliwe onerror=alert(1)>';
+const tak = (sprawa) => ({ co: 'tak', sprawa }), nie = (sprawa) => ({ co: 'nie', sprawa }), g = (napis, polecenie) => ({ napis, polecenie });
+const karta = (o) => ({ kod: OLA, strona: 'prawa', od: 'Ola', pod: "pytanie od Claude'a", tekst: 'Jak liczysz darmową dostawę: przed rabatem czy po nim?', stan: '', przyciski: [], rozmowy: [], rozmowa: null, jeszcze: 0, ...o });
+const PYTANIE = karta({ przyciski: [g("Oddaj Claude'owi", tak(7)), g('Odpisz', { co: 'pokaz', sprawa: 7, odpisz: true }), g('Odrzuć', nie(7))], rozmowy: [{ id: 'a', nazwa: 'sklep-z-herbata' }, { id: 'b', nazwa: 'strona' }], rozmowa: 'a', jeszcze: 2 });
+const DLUGA = karta({ od: 'Bartłomiej Wspaniały z Trzeciego Piętra', tekst: `${ZLE} `.repeat(14), stan: '8,2 GB. To więcej niż 5 GB na dobę, więc bez Twojej zgody nie wejdzie.', przyciski: [g('Odbierz', tak(8)), g('Odrzuć', nie(8))], jeszcze: 12 });
+const AUTO = karta({ stan: 'Czyta folder sklep-z-herbata', przyciski: [g('Zatrzymaj', { co: 'zatrzymaj', nr: { czas: 1, los: 2 } })] });
+const list = (kierunek, tempo, o) => ({ co: 'list', kierunek, tempo, strona: 'prawa', kod: OLA, pieczec: kierunek === 'od' ? OLA : JA, karta: karta(), za_ms: 610, ...o });
+const plik = (czesc, o) => ({ co: 'plik', kierunek: 'od', strona: 'prawa', kod: OLA, nazwa: 'nagranie-ze-sklepu-z-herbatą-ostateczne.mp4', bajty: 1.84e9, czesc, napis: 'jeszcze 28 s', ...o });
+// Nazwa, zdarzenia [chwila, ruch], chwile zdjęć, reszta
+const SCENY = [
+  ['przylot', [[0, list('od', 'pelne', { karta: PYTANIE })]], [430, 560, 640, 760, 860, 960, 1500]],
+  ['przylot z lewej', [[0, list('od', 'zwykle', { strona: 'lewa', karta: { ...DLUGA, strona: 'lewa' } })]], [560, 700, 1500]],
+  ['odlot', [[0, list('do', 'pelne')]], [120, 260, 420, 560, 700], { sama: true }], ['odlot w lewo', [[0, list('do', 'zwykle', { strona: 'lewa' })]], [420, 560]],
+  ['mrugnięcie', [[0, list('od', 'mrugniecie')]], [120], { sama: true }], ['uchylone', [[0, { co: 'uchyl', strona: 'prawa', kod: OLA }]], [600]], ['utknął', [[0, { co: 'utknal', strona: 'prawa', kod: OLA, pieczec: JA }]], [500, 1500], { sama: true }],
+  ['pukanie', [[0, { co: 'puka', strona: 'prawa', kod: OLA, karta: karta({ od: OLA, pod: 'ktoś nowy puka', tekst: 'Otwórz tylko komuś, z kim właśnie rozmawiasz.', przyciski: [g('Otwórz', tak(-1)), g('Nie teraz', nie(-1))] }) }]], [80, 2200]],
+  ['plik', [[0, plik(.1)], [600, plik(.62)], [1500, plik(1)]], [1200, 2300], { sama: true }], ['plik w lewo', [[0, plik(.1, { kierunek: 'do', strona: 'lewa' })], [600, plik(.5, { kierunek: 'do', strona: 'lewa' })]], [1300]],
+  ['zatrzymaj', [[0, list('od', 'pelne', { karta: AUTO })], [2000, { co: 'schowaj' }], [2000, list('do', 'zwykle')]], [1500, 2150, 2400], { sama: true }],
+  ['odpisane', [[0, list('od', 'pelne', { karta: PYTANIE })], [2000, { co: 'schowaj' }], [2000, list('do', 'zwykle')]], [2150, 2400], { sama: true }],
+  ['zaległe listy', [[0, { co: 'uchyl', strona: 'prawa', kod: OLA }], ...Array.from({ length: 9 }, () => [400, list('od', 'zwykle')])], [600], { sama: true }],
+  ['bez ruchu', [[0, list('od', 'pelne', { karta: PYTANIE })]], [90, 600], { spokojnie: true }], ['bez karty graficznej', [[0, list('od', 'pelne', { karta: DLUGA })]], [600], { plasko: true }],
+];
+const zdjecia = [];
+async function scena([nazwa, zdarzenia, chwile, o = {}]) {
+  const c = await P.karta({ przed: ZEGAR + TAURI + (o.plasko ? '{const g=HTMLCanvasElement.prototype.getContext;HTMLCanvasElement.prototype.getContext=function(t,...a){return t==="webgl2"?null:g.call(this,t,...a)}}' : ''), w: 560, h: 720, spokojnie: o.spokojnie }); await c.idz(P.adres + 'przejscie.html'); await c.js("document.documentElement.style.background='linear-gradient(120deg,#2b3140,#5d6a80)'");
+  let t = 0; const kroki = [...zdarzenia.map(([k, r]) => [k, r]), ...chwile.map((k) => [k])].sort((a, b) => a[0] - b[0]);
+  for (const [k, r] of kroki) {
+    await c.js(`await __dalej(${k - t})`); t = k; if (r) { await c.js(`__z.ruch({payload:${JSON.stringify(r)}});for(let i=0;i<40;i++)await null`); continue; }
+    const w = await c.js(`const k=document.getElementById('karta').getBoundingClientRect(),z=[];if(document.querySelector('.zlosliwe'))z.push('cudzy tekst wszedł jako kod strony');for(const e of document.querySelectorAll('#karta b,#karta p,#karta footer,#karta button')){const r=e.getBoundingClientRect();if(r.right>k.right-10||r.bottom>k.bottom-6||r.left<k.left+10)z.push('wystaje z karty: '+e.textContent.slice(0,30))}return z`);
+    for (const x of w) zle(`${nazwa} ${k}: ${x}`); if (OBRAZKI) zdjecia.push([`${nazwa} ${k}`, await c.zdjecie()]);
+  }
+  // Wszystko się kiedyś kończy: karta z przyciskami na polecenie, reszta sama. Potem okno leży za ekranem i nie rysuje.
+  if (!o.sama) await c.js("await __dalej(300);__z.ruch({payload:{co:'schowaj'}});__z.ruch({payload:{co:'domknij'}})"); await c.js('await __dalej(14000)');
+  const [koniec, klatek, kartka] = await c.js("const o=__w.filter((x)=>x[0]==='pasek').at(-1);const k=__w.filter((x)=>x[0]==='kartka').at(-1);return [o&&o[1].strona,__klatek(),k?k[1].poloz||!!k[1].karta:false]");
+  if (koniec !== null) zle(`${nazwa}: okno zostało na ekranie`); if (klatek) zle(`${nazwa}: rysuje w spoczynku`); if (kartka) zle(`${nazwa}: klikalna karta została na ekranie`);
+  for (const b of c.bledy) zle(`${nazwa}: ${b}`);
+}
+const kolej = SCENY.slice(); await Promise.all(Array.from({ length: 5 }, async () => { while (kolej.length) { const s = kolej.shift(); try { await scena(s); } catch (e) { zle(`${s[0]}: ${e.message}`); } } }));
+
+// Klikalna karta ma leżeć na narysowanej bez żadnej różnicy, a kliknięcie tuż po wysunięciu się nie liczy
+for (const dpr of [1, 1.5]) {
+  const a = await P.karta({ przed: ZEGAR + TAURI, w: 560, h: 720, dpr }), b = await P.karta({ przed: ZEGAR + TAURI, w: 352, h: 208, dpr }); await a.idz(P.adres + 'przejscie.html'); await b.idz(P.adres + 'karta.html');
+  await a.js(`__z.ruch({payload:${JSON.stringify(list('od', 'pelne', { karta: PYTANIE }))}});await __dalej(2000)`);
+  const p = await a.js("return __w.filter((x)=>x[0]==='kartka').at(-1)[1]"); if (!p.poloz) zle('pasek nie położył karty'); await b.js(`__z.kartka({payload:${JSON.stringify(p)}});await __dalej(400)`);
+  await b.js("document.querySelector('#karta .glowny').click()"); if (await b.js("return __w.length")) zle('kliknięcie tuż po wysunięciu karty coś zrobiło');
+  await b.js("await __dalej(200);document.querySelector('#karta .glowny').click()"); const w = JSON.stringify(await b.js('return __w')); if (w !== JSON.stringify([['z_karty', { polecenie: { co: 'tak', sprawa: 7 } }]])) zle('zły przycisk główny: ' + w);
+  await b.js("document.getElementById('karta').classList.remove('czeka');for(const e of [document,document.getElementById('karta')])0;await __dalej(50)");
+  for (const c of [a, b]) await c.js("document.documentElement.style.background='#445'"); const [x, y] = [await a.zdjecie(), await b.zdjecie()];
+  const r = await a.js(`const o=async(d)=>{const i=await createImageBitmap(await(await fetch(d)).blob());const c=new OffscreenCanvas(i.width,i.height).getContext('2d');c.drawImage(i,0,0);return c};`.replace('await(await fetch(d)).blob()', "new Blob([Uint8Array.from(atob(d),(z)=>z.charCodeAt(0))],{type:'image/png'})") + `const A=await o('${x}'),B=await o('${y}'),k=${dpr},m=Math.ceil(14*k),w=352*k-2*m,h=208*k-2*m,p=A.getImageData(120*k+m,256*k+m,w,h).data,q=B.getImageData(m,m,w,h).data;let n=0,d=0;for(let i=0;i<p.length;i+=4){const r=Math.max(Math.abs(p[i]-q[i]),Math.abs(p[i+1]-q[i+1]),Math.abs(p[i+2]-q[i+2]));if(r){n++;d=Math.max(d,r)}}return [n,d]`);
+  if (r[1] > 24) zle(`karta różni się od rysunku przy ${dpr}: ${r[0]} pikseli, najwięcej o ${r[1]}`); else console.log(`przekazanie karty przy powiększeniu ${dpr}: różnych pikseli ${r[0]}, najwięcej o ${r[1]}`);
+}
+if (OBRAZKI) {
+  zdjecia.sort((a, b) => SCENY.findIndex((s) => a[0].startsWith(s[0] + ' ' + a[0].split(' ').pop())) - SCENY.findIndex((s) => b[0].startsWith(s[0] + ' ' + b[0].split(' ').pop())));
+  const c = await P.karta({ w: 1980, h: Math.ceil(zdjecia.length / 7) * 380 + 20 });
+  await c.js(`document.body.style.cssText='margin:10px;display:grid;grid-template-columns:repeat(7,1fr);gap:6px;font:12px sans-serif';document.body.innerHTML=${JSON.stringify(zdjecia.map(([n, d]) => `<div>${n}<br><img style="width:272px" src="data:image/png;base64,${d}"></div>`).join(''))};await Promise.all([...document.images].map((i)=>i.decode()))`);
+  writeFileSync(join(OBRAZKI, 'przejscie.png'), Buffer.from(await c.zdjecie(), 'base64'));
+}
+P.zamknij(); console.log(klopoty ? `Do poprawy: ${klopoty}` : `Wszystko w porządku, scen: ${SCENY.length}.`); process.exit(klopoty ? 1 : 0);
