@@ -19,7 +19,10 @@ use crate::{
 pub fn stan(w: &Widok, pam: &Pamiec, k: &KonfigSilnika, numer: u64) -> Result<StanOkna> {
     let osoby = w.osoby()?;
     let pauza = w.ustawienie("pauza")?.unwrap_or(false);
-    let dokad: Dokad = w.ustawienie("dokad")?.unwrap_or_default();
+    let dokad = match w.ustawienie("dokad")?.unwrap_or_default() {
+        Dokad::Rozmowa { id } if !pam.otwarta(&id) => Dokad::Ostatnia,
+        d => d,
+    };
     let paczki = w.otwarte_paczki()?;
     let mut czeka: Vec<Sprawa> = pam
         .pukania

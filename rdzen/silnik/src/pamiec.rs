@@ -183,8 +183,8 @@ impl Pamiec {
     pub fn domyslna_rozmowa(&self, dokad: &Dokad) -> Option<String> {
         match dokad {
             Dokad::Ja => None,
-            Dokad::Rozmowa { id } => self.otwarta(id).then(|| id.clone()),
-            Dokad::Ostatnia => self.rozmowy.iter().max_by_key(|(s, z)| (z.czlowiek, z.start, *s)).map(|(s, _)| s.clone()),
+            Dokad::Rozmowa { id } if self.otwarta(id) => Some(id.clone()),
+            Dokad::Rozmowa { .. } | Dokad::Ostatnia => self.rozmowy.iter().max_by_key(|(s, z)| (z.czlowiek, z.start, *s)).map(|(s, _)| s.clone()),
         }
     }
 }

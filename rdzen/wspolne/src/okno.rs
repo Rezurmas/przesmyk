@@ -356,6 +356,7 @@ pub enum Polecenie {
     Tak { sprawa: i64 },
     Nie { sprawa: i64 },
     Odpisz { sprawa: i64, tekst: String },
+    OddajRozmowie { sprawa: i64, rozmowa: String },
     /// Do której rozmowy trafi to jedno pytanie.
     RozmowaSprawy { sprawa: i64, rozmowa: String },
     Dokad { dokad: Dokad },

@@ -808,6 +808,26 @@ async fn karta_pilnuje_pokazanej_rozmowy() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn zamknieta_rozmowa_nie_zaslania_otwartej() {
+    let mut s = Swiat::nowy().await;
+    s.otworz("a").await;
+    s.zrob(Polecenie::Dokad { dokad: Dokad::Rozmowa { id: "a".into() } }).await;
+    s.rozmowa("a", "sklep", ZdarzenieRozmowy::Koniec, false).await;
+    s.otworz("b").await;
+    s.pyta(OLA, "Czy sklep jest otwarty?").await;
+    let x = s.sprawa(TypSprawy::Pytanie).await;
+    assert_eq!(x.rozmowa.as_deref(), Some("b"), "brak otwartej rozmowy zastępczej");
+    assert!(s.zrob(Polecenie::Tak { sprawa: x.id }).await.blad.is_none());
+    assert!(s.uzyj_teraz("b", listy()).await.contains("Czy sklep jest otwarty?"));
+    s.zrob(Polecenie::Dokad { dokad: Dokad::Ja }).await;
+    s.pyta(OLA, "A jutro?").await;
+    let x = s.sprawa(TypSprawy::Pytanie).await;
+    assert!(s.zrob(Polecenie::OddajRozmowie { sprawa: x.id, rozmowa: "a".into() }).await.blad.is_some());
+    assert!(s.zrob(Polecenie::OddajRozmowie { sprawa: x.id, rozmowa: "b".into() }).await.blad.is_none());
+    assert!(s.uzyj_teraz("b", listy()).await.contains("A jutro?"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn pytanie_przez_karte_do_rozmowy_i_z_powrotem() {
     let mut s = Swiat::nowy().await;
     let nr = s.pyta(OLA, "jak działa koszyk?").await;

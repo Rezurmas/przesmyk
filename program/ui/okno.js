@@ -149,7 +149,7 @@
       <section class="kto maly">${znakSprawy(s, 46)}<div>${kto(czyj(s))}<p>${R.co}</p></div><time>${kiedy(s.kiedy)}</time></section>
       <div class="arkusz"><p>${s.tekst.split('\n').map((l, i) => h`${i > 0 && h`<br>`}${l}`)}</p>${s.zalaczniki.length > 0 && h`<ul class="zalaczniki">${s.zalaczniki.map((z) => h`<li><b>${z.nazwa}</b><span>${rozmiar(z.bajty)}${z.jest ? '' : ', w drodze'}</span></li>`)}</ul>`}${s.pod && h`<small>${s.pod}</small>`}</div>
       ${odpisuje !== null ? h`<form class="odpis"><label for="oOdp">Twoja odpowiedź</label><textarea id="oOdp" rows="4" required>${odpisuje}</textarea><div class="rzad"><button type="submit" class="b1">Wyślij odpowiedź</button><button type="button" class="b2" data-a="nieodpisuj">Wróć</button></div></form>` : h`
-      <div class="decyzja">${R.odpisz && (r ? h`<p class="strona"><label for="oDo">Odpowie rozmowa</label><select id="oDo">${S.rozmowy.map((x) => opcja(x.id, x.nazwa, x === r))}</select></p><small>Ta rozmowa widzi cały folder ${r.folder}.</small>` : h`<small>Żadna rozmowa z Claude'em nie jest otwarta. Otwórz ją albo odpisz po swojemu, pytanie poczeka.</small>`)}
+      <div class="decyzja">${(R.odpisz || (s.typ === 'odpowiedz' && !s.rozmowa)) && (r ? h`<p class="strona"><label for="oDo">Odpowie rozmowa</label><select id="oDo">${S.rozmowy.map((x) => opcja(x.id, x.nazwa, x === r))}</select></p><small>Ta rozmowa widzi cały folder ${r.folder}.</small>` : h`<small>Żadna rozmowa z Claude'em nie jest otwarta. Otwórz ją albo odpisz po swojemu, pytanie poczeka.</small>`)}
         <button type="button" class="b1" data-a="tak" ${(R.odpisz && !r) || !s.gotowa ? 'disabled' : ''}>${R.tak}</button><div class="rzad">${R.odpisz && h`<button type="button" class="b2" data-a="odpisz">Odpisz</button>`}<button type="button" class="b2" data-a="nie">${R.nie}</button></div></div>`}`; },
 
     puka: () => { const l = S.laczenie; return h`<div class="srodek"><div class="${l.etap === 'puka' ? 'pukanie' : ''}">${wyc(l.kod, 116, l.etap === 'puka' ? '' : 'szary')}</div><h2>${l.kod}</h2><p>${l.etap === 'puka' ? 'Czekam, aż druga osoba otworzy.' : 'Szukam tego komputera.'}</p><button type="button" class="b2" data-a="przerwij">Przerwij</button></div>`; },
@@ -349,7 +349,10 @@
     podp: (b) => { wpis = b.dataset.t; const i = el.querySelector('#oKod'); i.value = wpis; i.focus(); podpowiedz(); },
     przerwij: () => rob('przerwij_laczenie'), zapukaj: () => rob('zapukaj_jeszcze_raz'), tosamo: () => rob('zgadza'), inne: () => rob('rozni_sie'),
     popraw: async () => { wpis = S.laczenie.kod; await rob('przerwij_laczenie'); podpowiedz(); const i = el.querySelector('#oKod'); if (i) { i.focus(); i.select(); } },
-    tak: () => rob('tak', { sprawa }), nie: () => rob('nie', { sprawa }), odpisz: () => { odpisuje = ''; rysuj(); skup('#oOdp'); }, nieodpisuj: () => { odpisuje = null; rysuj(); skup('[data-a=odpisz]'); },
+    tak: () => {
+      const wybor = tresc().querySelector('#oDo');
+      return wybor ? rob('oddaj_rozmowie', { sprawa, rozmowa: wybor.value }) : rob('tak', { sprawa });
+    }, nie: () => rob('nie', { sprawa }), odpisz: () => { odpisuje = ''; rysuj(); skup('#oOdp'); }, nieodpisuj: () => { odpisuje = null; rysuj(); skup('[data-a=odpisz]'); },
     plik: () => rob('wyslij_plik', { osoba, folder: false }), caly: () => rob('wyslij_plik', { osoba, folder: true }), odebrane: () => rob('odebrane', { osoba }), wycofaj: (b) => rob('wycofaj', { nr: JSON.parse(b.dataset.nr) }),
     folder: () => rob('wybierz_folder', { osoba: S.laczenie ? null : osoba }), wstrzymaj: () => rob('wstrzymaj', { osoba, tak: !ten().stop }),
     czyta: (b) => rob('czyta', { osoba, tak: b.checked }), wpuszcza: (b) => rob('wpuszcza', { osoba, tak: b.checked }), autostart: (b) => rob('autostart', { tak: b.checked }), nowi: (b) => rob('nowi', { tak: b.checked }),
