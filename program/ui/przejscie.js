@@ -182,7 +182,7 @@
     // Liczy się tylko ostatni postęp, a paczka, którą właśnie widać, ma pierwszeństwo przed innymi
     if (r.co === 'plik') { const i = kolej.findIndex((x) => x.co === 'plik'); if (i >= 0) { if (r.nr === plik?.nr || kolej[i].nr !== plik?.nr) kolej[i] = r; return; } }
     // Gdy ekran był zablokowany, nikt nie chce oglądać wszystkich zaległych lotów po kolei
-    if (kolej.length > 5) kolej = kolej.filter((x) => x.co === 'podmien' || x.co === 'schowaj' || x.co === 'domknij' || x.karta?.przyciski.length).concat({ co: 'domknij', o: r.o }); // szpara po pominiętym liście nie może zostać
+    if (kolej.length > 5) kolej = kolej.filter((x) => x.co === 'plik_stanal' || x.co === 'podmien' || x.co === 'schowaj' || x.co === 'domknij' || x.karta?.przyciski.length).concat({ co: 'domknij', o: r.o }); // szpara po pominiętym liście nie może zostać
     kolej.push(r); if (r.co !== 'plik') { obudz?.(); obudz = null; } pracuj();
   }
   async function pracuj() {
