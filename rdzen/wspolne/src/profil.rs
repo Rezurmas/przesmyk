@@ -68,8 +68,9 @@ impl Profil {
             }
             None => (
                 znany_folder(&FOLDERID_LocalAppData)?.join(&folder),
-                // Kilka osób może mieć konta na jednym komputerze, a nazwa konta nie może się tu pojawić.
-                znany_folder(&FOLDERID_ProgramData)?.join(&folder).join(skrot(&[&sid])).join("lustro"),
+                // Kilka osób może mieć konta na jednym komputerze, a nazwa konta nie może się tu pojawić. Wprost w ProgramData,
+                // bo folder pośredni mogłoby założyć inne konto, a jego właściciel podmieni wszystko, co leży w środku.
+                znany_folder(&FOLDERID_ProgramData)?.join(format!("{folder}-{}", skrot(&[&sid]))),
                 znany_folder(&FOLDERID_Downloads)?.join(&folder),
             ),
         };
@@ -97,10 +98,13 @@ impl Profil {
     pub fn folder_okien(&self) -> PathBuf {
         self.dane.join("okna")
     }
-    /// Nazwa blokady „działa tylko jeden egzemplarz”, osobna dla każdego profilu.
-    pub fn blokada(&self) -> String {
-        self.rura.rsplit('\\').next().unwrap_or("przesmyk").to_owned()
-    }
+}
+
+/// Gdzie to samo lustro trzymały wersje do 0.1.1: `Przesmyk\<skrót>\lustro`. Pusto, gdy to nie jest zwykłe miejsce w ProgramData.
+pub fn stare_lustro(lustro: &Path) -> Option<PathBuf> {
+    let (folder, skrot) = lustro.file_name()?.to_str()?.rsplit_once('-')?;
+    let nasze = folder.starts_with("Przesmyk") && skrot.len() == 16 && skrot.bytes().all(|b| b.is_ascii_hexdigit());
+    nasze.then(|| lustro.with_file_name(folder).join(skrot).join("lustro"))
 }
 
 fn skrot(czesci: &[&str]) -> String {
@@ -139,7 +143,6 @@ mod testy {
         assert_ne!(a.rura, b.rura);
         assert_ne!(a.lustro, b.lustro);
         assert_ne!(a.pobrane, b.pobrane);
-        assert_ne!(a.blokada(), b.blokada());
         assert_eq!(a, Profil::nowy("", None).unwrap(), "ten sam profil musi zawsze trafić w to samo miejsce");
     }
 
@@ -148,6 +151,27 @@ mod testy {
         let nazwa = env::var("USERNAME").unwrap_or_default().to_lowercase();
         let l = Profil::nowy("", None).unwrap().lustro.to_string_lossy().to_lowercase();
         assert!(nazwa.len() < 3 || !l.contains(&nazwa), "{l}");
+    }
+
+    /// W samym ProgramData zwykłe konto nie zmieni nazwy cudzego folderu, a w folderze założonym przez siebie już tak.
+    #[test]
+    fn lustro_lezy_wprost_w_programdata() {
+        for (nazwa, poczatek) in [("", "Przesmyk-"), ("drugi", "Przesmyk-drugi-")] {
+            let l = Profil::nowy(nazwa, None).unwrap().lustro;
+            assert_eq!(l.parent().unwrap(), znany_folder(&FOLDERID_ProgramData).unwrap(), "{l:?}");
+            assert!(l.file_name().unwrap().to_string_lossy().strip_prefix(poczatek).is_some_and(|s| s.len() == 16), "{l:?}");
+            assert_eq!(stare_lustro(&l).unwrap().ancestors().nth(3), l.parent());
+        }
+    }
+
+    #[test]
+    fn stare_miejsce_lustra() {
+        let s = |l: &str| stare_lustro(Path::new(l)).map(|p| p.display().to_string());
+        assert_eq!(s(r"C:\D\Przesmyk-0123456789abcdef").as_deref(), Some(r"C:\D\Przesmyk\0123456789abcdef\lustro"));
+        assert_eq!(s(r"C:\D\Przesmyk-a-b-0123456789abcdef").as_deref(), Some(r"C:\D\Przesmyk-a-b\0123456789abcdef\lustro"));
+        for l in [r"C:\proba\lustro", r"C:\D\Przesmyk", r"C:\D\Przesmyk-proba", r"C:\D\Inny-0123456789abcdef"] {
+            assert_eq!(s(l), None);
+        }
     }
 
     #[test]

@@ -1,18 +1,10 @@
 // Robi wszystkie ikony programu i obrazki instalatora z jednego rysunku `program/ui/ikona.js`. Uruchamiać tylko po zmianie rysunku.
 // Każdy rozmiar jest rysowany osobno, a nie zmniejszany z dużego, więc mała ikona zostaje ostra.
-import { spawn } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { otworz } from './przegladarka.mjs';
 
 const DO = new URL('../program/icons/', import.meta.url), RYSUNEK = readFileSync(new URL('../program/ui/ikona.js', import.meta.url), 'utf8');
-const EDGE = ['C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', 'C:/Program Files/Microsoft/Edge/Application/msedge.exe'].find(existsSync);
-const profil = mkdtempSync(join(tmpdir(), 'przesmyk-ikony-')), spij = (ms) => new Promise((ok) => setTimeout(ok, ms));
-const edge = spawn(EDGE, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profil}`, '--no-first-run', '--disable-extensions', '--force-device-scale-factor=1', 'about:blank'], { stdio: 'ignore' });
-let port; for (let i = 0; !port && i < 200; i++) { await spij(50); try { port = readFileSync(join(profil, 'DevToolsActivePort'), 'utf8').split('\n')[0]; } catch {} }
-const c = await (await fetch(`http://127.0.0.1:${port}/json/new?about:blank`, { method: 'PUT' })).json(), w = new WebSocket(c.webSocketDebuggerUrl); await new Promise((ok) => (w.onopen = ok));
-let n = 0; const cz = new Map(); w.onmessage = (e) => { const m = JSON.parse(e.data); if (m.id) { cz.get(m.id)(m.result || m); cz.delete(m.id); } };
-const k = (method, params = {}) => new Promise((ok) => { cz.set(++n, ok); w.send(JSON.stringify({ id: n, method, params })); });
+const P = await otworz(), { k } = await P.karta();
 await k('Emulation.setDefaultBackgroundColorOverride', { color: { r: 0, g: 0, b: 0, a: 0 } });
 await k('Runtime.evaluate', { expression: `${RYSUNEK};window.Ikona=Ikona` });
 async function obraz(px, kropka) {
@@ -41,4 +33,4 @@ async function instalator(plik, w, h, px, styl, podpis = '') {
 }
 await instalator('ikona.png', 159, 159, 109, 'justify-items:end;padding-right:33px');
 await instalator('bok.png', 534, 1022, 300, 'justify-items:center;gap:44px;background:#F7F5EF', '<b style="font:600 82px Brygada;color:#302D29">Przesmyk</b>');
-edge.kill(); console.log('Gotowe:', ROZMIARY.join(', '), 'i dwa obrazki instalatora'); process.exit(0);
+await P.zamknij(); console.log('Gotowe:', ROZMIARY.join(', '), 'i dwa obrazki instalatora'); process.exit(0);

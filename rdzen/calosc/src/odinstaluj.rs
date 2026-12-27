@@ -46,10 +46,8 @@ pub async fn odinstaluj(
     for f in foldery {
         zostalo.dane |= !usun(&f).await;
     }
-    // Puste foldery po lustrze i pusty folder odbioru. Z zawartością Windows ich nie skasuje i o to chodzi.
-    for f in p.lustro.ancestors().skip(1).take(2).chain([p.pobrane.as_path()]) {
-        let _ = fs::remove_dir(f);
-    }
+    zostalo.dane |= !klod::usun_stare_lustro(&p.lustro);
+    let _ = fs::remove_dir(&p.pobrane); // pusty, bo z zawartością Windows go nie skasuje i o to chodzi
     zostalo
 }
 
@@ -62,4 +60,27 @@ async fn usun(f: &Path) -> bool {
         }
     }
     false
+}
+
+#[cfg(test)]
+mod testy {
+    use super::*;
+
+    #[tokio::test]
+    async fn znika_nowe_i_stare_lustro_a_folder_nad_nim_zostaje() {
+        let f = std::env::temp_dir().join(format!("przesmyk-odinstaluj-{}", wspolne::Nr::losowy()));
+        let mut p = Profil::nowy("proba", Some(&f)).unwrap();
+        let wspolny = f.join("ProgramData");
+        p.lustro = wspolny.join("Przesmyk-0123456789abcdef");
+        let stare = wspolny.join(r"Przesmyk\0123456789abcdef\lustro");
+        for l in [&p.lustro, &stare] {
+            fs::create_dir_all(l.join("1")).unwrap();
+            fs::write(l.join("1/kopia.txt"), "x").unwrap();
+        }
+        let brak = PathBuf::from("nie-ma.exe");
+        assert_eq!(odinstaluj(&p, brak.clone(), Some(brak), vec![], false).await, Zostalo::default());
+        assert!(!p.lustro.exists() && !wspolny.join("Przesmyk").exists());
+        assert!(wspolny.exists(), "ProgramData nie jest nasze, nawet puste");
+        fs::remove_dir_all(&f).unwrap();
+    }
 }

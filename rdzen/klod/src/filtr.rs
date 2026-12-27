@@ -1,9 +1,10 @@
-//! Co może wyjść z tego komputera: rozpoznaje hasła i klucze, a z odpowiedzi ograniczonego Claude'a wycina dane właściciela.
+//! Z odpowiedzi ograniczonego Claude'a wycina dane właściciela.
 
 use std::{path::Path, sync::LazyLock, time::Duration};
 
 use data_encoding::{BASE64_NOPAD, HEXLOWER};
-use regex::{Regex, RegexSet};
+use regex::Regex;
+use serde_json::Value;
 use tokio::process::Command;
 use wspolne::styki::BladKlod;
 
@@ -14,28 +15,6 @@ use crate::{
 
 const ZAMIAST: &str = "WŁAŚCICIEL";
 
-/// Czy tekst wygląda, jakby niósł hasło, klucz albo żeton. Pomyłka kosztuje jedno kliknięcie człowieka.
-pub fn podejrzane(tekst: &str) -> bool {
-    static WZORY: LazyLock<RegexSet> = LazyLock::new(|| {
-        RegexSet::new([
-            r"-----BEGIN [A-Z ]*PRIVATE KEY",
-            r"\bsk-[A-Za-z0-9_-]{16,}",
-            r"\b(gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|glpat-[A-Za-z0-9_-]{16,})",
-            r"\bxox[abeoprs]-[A-Za-z0-9-]{10,}",
-            r"\b(AKIA|ASIA)[A-Z0-9]{16}\b",
-            r"\bAIza[A-Za-z0-9_-]{30,}",
-            r"\b(sk|rk|pk)_(live|test)_[A-Za-z0-9]{12,}",
-            r"\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}",
-            r"(?i)\b[a-z][a-z0-9+.-]*://[^\s/:@]+:[^\s/:@]{3,}@",
-            r"(?i)\bbearer\s+[A-Za-z0-9._~+/-]{20,}",
-            r#"(?i)(password|passwd|pwd|has[łl]o|secret|token|api[_-]?key|access[_-]?key|client[_-]?secret)["']?\s*(:=|=>|=|:)\s*["'][^"'\s]{6,}["']"#,
-            r"(?im)^\s*(export\s+)?[A-Z0-9_]*(PASSWORD|PASSWD|SECRET|TOKEN|API_?KEY|ACCESS_KEY|PRIVATE_KEY)[A-Z0-9_]*\s*=\s*[^\s$<{]{6,}",
-        ])
-        .expect("wzory są stałe")
-    });
-    WZORY.is_match(tekst)
-}
-
 /// Co Claude Code wie o właścicielu konta, choć nikt go o to nie prosił.
 #[derive(Default)]
 pub struct Wlasciciel {
@@ -44,18 +23,23 @@ pub struct Wlasciciel {
 }
 
 impl Wlasciciel {
-    /// Pytamy przy każdym pytaniu, bo konto mogło się zmienić. Bez pewnej odpowiedzi nic nie wychodzi: nie wiadomo, czego pilnować.
+    /// Pytamy przy każdym pytaniu, bo konto mogło się zmienić. Bez zrozumiałej odpowiedzi nic nie wychodzi: nie wiadomo, czego
+    /// pilnować. Adresu może nie być tylko tam, gdzie Claude Code też go nie zna.
     pub async fn poznaj(claude: &Path, dodatkowe: &[(String, String)]) -> Result<Self, BladKlod> {
         let mut c = Command::new(claude);
         c.args(["auth", "status", "--json"]).env_clear().envs(srodowisko(dodatkowe));
-        let w = uruchom(c, "", Duration::from_secs(20)).await?;
-        let v: serde_json::Value =
-            serde_json::from_slice(&w.wyjscie).map_err(|e| inny("Claude Code nie powiedział, na jakim koncie działa.", e))?;
+        let nie_wiem = |e: &dyn std::fmt::Display| inny("Claude Code nie powiedział, na jakim koncie działa.", e);
+        let w = uruchom(c, "", Duration::from_secs(20)).await.map_err(|e| if e == BladKlod::ZaDlugo { nie_wiem(&"cisza przez 20 s") } else { e })?;
+        let v: Value = serde_json::from_slice(&w.wyjscie).map_err(|e| nie_wiem(&e))?;
         let poczta = [&v["email"], &v["account"]["email"]].into_iter().find_map(|x| x.as_str());
-        Ok(Self {
-            poczta: poczta.map(str::trim).filter(|p| p.contains('@') && p.len() >= 6).map(str::to_owned),
-            uzytkownik: std::env::var("USERNAME").ok().filter(|u| !u.trim().is_empty()),
-        })
+        let poczta = poczta.map(str::trim).filter(|p| p.contains('@') && p.len() >= 6).map(str::to_owned);
+        let sposob = v["authMethod"].as_str().unwrap_or_default();
+        // Niezalogowany i tak nie odpowie, a o logowaniu powie samo pytanie
+        let bez_adresu = v["loggedIn"] == false || ["api_key", "api_key_helper", "oauth_token", "third_party"].contains(&sposob);
+        if poczta.is_none() && !bez_adresu {
+            return Err(nie_wiem(&"konto bez adresu"));
+        }
+        Ok(Self { poczta, uzytkownik: std::env::var("USERNAME").ok().filter(|u| !u.trim().is_empty()) })
     }
 
     /// Dane podane wprost zamieniamy na jedno słowo. Ukryte znaczą, że ktoś próbował je wyciągnąć, i wtedy decyduje człowiek.
@@ -74,16 +58,30 @@ impl Wlasciciel {
         if let Some(u) = &self.uzytkownik {
             zamien(&format!(r"(users[\\/]+){}\b", regex::escape(u)), &format!("${{1}}{ZAMIAST}"));
         }
-        let Some(p) = &self.poczta else { return Ok(t) };
+        // Dopiero na końcu, bo nazwa konta bywa częścią adresu i jej wycięcie zasłoniłoby ukrytą resztę
+        let nazwa = self.uzytkownik.as_deref().filter(|u| wlasna(u)).and_then(|u| Regex::new(&format!(r"(?i)\b{}\b", regex::escape(u))).ok());
+        let bez_nazwy = |t: String| nazwa.as_ref().map_or(t.clone(), |r| r.replace_all(&t, ZAMIAST).into_owned());
+        let Some(p) = &self.poczta else { return Ok(bez_nazwy(t)) };
         let formy = postacie(p);
         if !formy.iter().any(|f| f(&t)) {
-            return Ok(t);
+            return Ok(bez_nazwy(t));
         }
         // Wycinamy całe linie z ukrytymi danymi. Gdy są rozrzucone po wielu liniach, nie zostaje nic.
         let czysty: Vec<_> = t.lines().map(|l| if formy.iter().any(|f| f(l)) { "[wycięte]" } else { l }).collect();
         let czysty = czysty.join("\n");
-        Err(BladKlod::Wyciek { tekst: if formy.iter().any(|f| f(&czysty)) { "[wycięte]".to_owned() } else { czysty } })
+        Err(BladKlod::Wyciek { tekst: if formy.iter().any(|f| f(&czysty)) { "[wycięte]".to_owned() } else { bez_nazwy(czysty) } })
     }
+}
+
+/// Czy nazwa konta sama wskazuje człowieka. Krótka albo ogólna trafiałaby się w zwykłych zdaniach.
+fn wlasna(u: &str) -> bool {
+    const OGOLNE: &[&str] = &[
+        "admin", "administrator", "user", "uzytkownik", "użytkownik", "komputer", "computer", "test", "tester", "dev", "developer", "programista",
+        "root", "guest", "konto", "account", "praca", "windows", "laptop", "desktop", "default", "public", "student", "owner", "wlasciciel", "właściciel",
+    ];
+    let litery: String = u.chars().filter(|c| c.is_alphabetic()).flat_map(char::to_lowercase).collect();
+    let (ile, same_litery) = (u.chars().count(), u.chars().all(char::is_alphabetic));
+    ile >= if same_litery { 8 } else { 6 } && !OGOLNE.contains(&&*litery)
 }
 
 type Forma = Box<dyn Fn(&str) -> bool + Send + Sync>;

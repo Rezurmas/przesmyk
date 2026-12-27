@@ -198,6 +198,45 @@ fn seria_i_limity() {
 }
 
 #[test]
+fn odebrane_pliki_licza_sie_od_przyjscia() {
+    let b = Baza::w_pamieci().unwrap();
+    let w = b.widok();
+    let osoba = osoba(&b, Klucz::losowy(), "Ola");
+    let dodaj = |kierunek, stan| {
+        let co = Paczka { nr: Nr::losowy(), nazwa: "a".into(), plikow: 1, bajty: 1, do_pytania: None };
+        w.dodaj_paczke(&PaczkaWBazie { co: co.clone(), osoba, kierunek, stan, kiedy: 10, sciezki: vec![], sesja: None }).unwrap();
+        co.nr
+    };
+    dodaj(Kierunek::Do, StanPaczki::Gotowa);
+    dodaj(Kierunek::Od, StanPaczki::Odrzucona);
+    let nr = dodaj(Kierunek::Od, StanPaczki::Leci);
+    assert!(!w.przyszly_pliki(0, 1000).unwrap(), "wysłane, odrzucone i niecałe się nie liczą");
+    // Człowiek zgodził się dopiero po kilku dniach
+    w.sciezki_paczki(&nr, &["C:\\a".into()], 500).unwrap();
+    w.stan_paczki(&nr, StanPaczki::Gotowa).unwrap();
+    assert!(w.przyszly_pliki(499, 1000).unwrap() && !w.przyszly_pliki(500, 1000).unwrap());
+    assert!(w.przyszly_pliki(0, 500).unwrap() && !w.przyszly_pliki(0, 499).unwrap(), "data z przyszłości się nie liczy");
+}
+
+#[test]
+fn wiesci_o_pytaniu_znikaja_same() {
+    let b = Baza::w_pamieci().unwrap();
+    let w = b.widok();
+    let (ola, bartek) = (osoba(&b, Klucz::losowy(), "Ola"), osoba(&b, Klucz::losowy(), "Bartek"));
+    let na = Nr::losowy();
+    let postep = |na, stan| Tresc::Postep { na, stan };
+    let zostaja = [postep(Nr::losowy(), UOdbiorcy::CzytaClaude), Tresc::Odmowa { na, powod: Odmowa::Odrzucone }];
+    for t in [postep(na, UOdbiorcy::CzekaNaZgode), zostaja[0].clone(), postep(na, UOdbiorcy::CzytaClaude), zostaja[1].clone()] {
+        w.wyslij(ola, Nr::losowy(), &t, 1, 2).unwrap();
+    }
+    w.wyslij(bartek, Nr::losowy(), &postep(na, UOdbiorcy::Sprawdz), 1, 2).unwrap();
+    w.usun_postep(ola, &na).unwrap();
+    let czeka = |o| w.wychodzace(o).unwrap().into_iter().map(|l| l.tresc).collect::<Vec<_>>();
+    assert_eq!(czeka(ola), zostaja);
+    assert_eq!(czeka(bartek).len(), 1, "to samo pytanie innej osoby");
+}
+
+#[test]
 fn skrzynka_liczy_bajty_a_nie_litery() {
     let b = Baza::w_pamieci().unwrap();
     let w = b.widok();

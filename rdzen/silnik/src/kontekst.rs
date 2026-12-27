@@ -25,7 +25,6 @@ pub struct Kontekst<'a> {
 pub struct TrescSprawy {
     pub tekst: String,
     pub pod: Option<String>,
-    pub rozmowa: Option<String>,
     pub dane: Option<String>,
 }
 
@@ -60,8 +59,10 @@ impl Kontekst<'_> {
         Ok(l.kolejny)
     }
 
-    /// Mówi nadawcy pytania, co się z nim dzieje.
+    /// Mówi nadawcy pytania, co się z nim dzieje. Czeka tylko ostatnia wieść, a z końcem pytania znika i ona:
+    /// odpowiedź i odmowa mówią same za siebie, a po wycofaniu nikt już na nią nie czeka.
     pub fn postep(&mut self, p: &Pytanie, stan: UOdbiorcy) -> Result<()> {
+        self.w.usun_postep(p.osoba, &p.nr)?;
         self.wyslij(p.osoba, Nr::losowy(), &Tresc::Postep { na: p.nr, stan })?;
         Ok(())
     }
@@ -80,7 +81,7 @@ impl Kontekst<'_> {
     }
 
     pub fn nowa_sprawa(&mut self, typ: TypSprawy, osoba: i64, nr: Nr, t: TrescSprawy) -> Result<i64> {
-        let TrescSprawy { tekst, pod, rozmowa, dane } = t;
-        self.w.dodaj_sprawe(&SprawaWBazie { id: 0, typ, osoba, nr, kiedy: self.teraz, tekst, pod, rozmowa, dane })
+        let TrescSprawy { tekst, pod, dane } = t;
+        self.w.dodaj_sprawe(&SprawaWBazie { id: 0, typ, osoba, nr, kiedy: self.teraz, tekst, pod, rozmowa: None, dane })
     }
 }

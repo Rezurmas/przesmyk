@@ -44,6 +44,9 @@ struct Linia {
     na: String,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     koniec: bool,
+    /// Pierwsza linia dziennika. Bez niej zaczęła go wersja 0.1.1, która inaczej układała nazwy takie jak „strona.url”.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    nowe_nazwy: bool,
 }
 
 fn rownolegle(ile: usize, stop: &CancellationToken, f: impl Fn(usize) -> io::Result<()> + Sync) -> io::Result<()> {
@@ -110,10 +113,13 @@ pub fn domknij(o: &Odbior, v: &Wersja) -> io::Result<Option<Vec<PathBuf>>> {
     if bez_strumieni.load(Relaxed) {
         tracing::info!(nr = %o.nr.krotko(), "ten dysk nie zna oznaczenia „z internetu”, pliki są bez niego");
     }
-    przenies_wszystko(o, v, HashMap::new())
+    let mut poczatek = serde_json::to_vec(&Linia { nowe_nazwy: true, ..Linia::default() })?;
+    poczatek.push(b'\n');
+    zapisz_trwale(&o.stan_folder.join("koniec"), &poczatek)?;
+    przenies_wszystko(o, v, &v.wierzch(), HashMap::new())
 }
 
-/// Po restarcie. `None`: do zmiany nazw jeszcze nie doszło, więc nie ma czego kończyć.
+/// Po restarcie. `None`: do zmiany nazw jeszcze nie doszło albo zaczęła ją wersja 0.1.1 pod nazwami, których już nie dajemy.
 pub fn wznow(o: &Odbior, v: &Wersja) -> io::Result<Option<Vec<PathBuf>>> {
     let dziennik = match fs::read(o.stan_folder.join("koniec")) {
         Ok(d) => d,
@@ -122,27 +128,32 @@ pub fn wznow(o: &Odbior, v: &Wersja) -> io::Result<Option<Vec<PathBuf>>> {
     };
     let mut plan = HashMap::new();
     let mut dobre = vec![];
-    let mut skonczone = false;
+    let (mut skonczone, mut nowe_nazwy) = (false, false);
     // Zanik prądu mógł uciąć ostatnią linię
     for l in dziennik.split_inclusive(|b| *b == b'\n').filter(|l| l.ends_with(b"\n")) {
         let Ok(x) = serde_json::from_slice::<Linia>(l) else { break };
         dobre.extend(l);
         skonczone |= x.koniec;
+        nowe_nazwy |= x.nowe_nazwy;
         if !x.z.is_empty() {
             plan.insert(x.z, x.na);
         }
     }
     if skonczone {
+        let wierzch = if nowe_nazwy { v.wierzch() } else { v.spis.wierzch_0_1_1().ok_or(io::ErrorKind::InvalidData)? };
         let _ = usun_dane(&o.tmp, &o.nr);
         let cel = ludzka(&o.cel);
-        return Ok(Some(v.wierzch().iter().filter_map(|n| plan.get(n)).map(|n| cel.join(n)).collect()));
+        return Ok(Some(wierzch.iter().filter_map(|n| plan.get(n)).map(|n| cel.join(n)).collect()));
+    }
+    if !nowe_nazwy && v.spis.inaczej_niz_0_1_1() {
+        return Ok(None);
     }
     tracing::info!(nr = %o.nr.krotko(), "kończę zmianę nazw po restarcie");
     zapisz_trwale(&o.stan_folder.join("koniec"), &dobre)?;
-    przenies_wszystko(o, v, plan)
+    przenies_wszystko(o, v, &v.wierzch(), plan)
 }
 
-fn przenies_wszystko(o: &Odbior, v: &Wersja, plan: HashMap<String, String>) -> io::Result<Option<Vec<PathBuf>>> {
+fn przenies_wszystko(o: &Odbior, v: &Wersja, wierzch: &[String], plan: HashMap<String, String>) -> io::Result<Option<Vec<PathBuf>>> {
     let mut dziennik = OpenOptions::new().create(true).append(true).open(o.stan_folder.join("koniec"))?;
     let mut dopisz = |linie: &[Linia]| {
         let mut b = vec![];
@@ -153,7 +164,6 @@ fn przenies_wszystko(o: &Odbior, v: &Wersja, plan: HashMap<String, String>) -> i
         dziennik.write_all(&b)?;
         dziennik.sync_data()
     };
-    let wierzch = v.wierzch();
     let mut gdzie = Vec::with_capacity(wierzch.len());
     for partia in wierzch.chunks(PARTIA) {
         let mut zajete = HashSet::new();
@@ -169,7 +179,7 @@ fn przenies_wszystko(o: &Odbior, v: &Wersja, plan: HashMap<String, String>) -> i
             }
         }
         let linie = nazwy_partii.iter().filter(|(.., juz)| !juz);
-        dopisz(&linie.map(|(z, na, _)| Linia { z: z.to_string(), na: na.clone(), koniec: false }).collect::<Vec<_>>())?;
+        dopisz(&linie.map(|(z, na, _)| Linia { z: z.to_string(), na: na.clone(), ..Linia::default() }).collect::<Vec<_>>())?;
         for (z, mut na, juz) in nazwy_partii {
             let koniec = Instant::now() + PRZENOSZENIE;
             let mut czeka = !juz;
@@ -182,7 +192,7 @@ fn przenies_wszystko(o: &Odbior, v: &Wersja, plan: HashMap<String, String>) -> i
                     // Ktoś zajął tę nazwę ułamek sekundy temu
                     Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
                         na = wolna(&o.cel, z, 2, &mut zajete, &o.nr);
-                        dopisz(&[Linia { z: z.clone(), na: na.clone(), koniec: false }])?;
+                        dopisz(&[Linia { z: z.clone(), na: na.clone(), ..Linia::default() }])?;
                     }
                     Err(e) if chwilowy(&e) && Instant::now() < koniec => {}
                     Err(e) => return Err(e),

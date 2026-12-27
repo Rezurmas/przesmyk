@@ -56,6 +56,13 @@ impl Widok<'_> {
         Ok(self.prepare_cached("DELETE FROM wychodzace WHERE nr = ?1")?.execute([nr.0])? == 1)
     }
 
+    /// Usuwa czekające wieści o tym, co dzieje się z pytaniem tej osoby.
+    pub fn usun_postep(&self, osoba: i64, na: &Nr) -> Result<()> {
+        self.prepare_cached("DELETE FROM wychodzace WHERE osoba = ?1 AND tresc ->> '$.r' = 'postep' AND tresc ->> '$.na' = ?2")?
+            .execute(params![osoba, na.to_string()])?;
+        Ok(())
+    }
+
     pub fn wygasle(&self, teraz: i64) -> Result<Vec<Wychodzacy>> {
         let mut z = self.prepare_cached(&format!("SELECT {POLA} FROM wychodzace WHERE wygasa <= ?1 ORDER BY id"))?;
         Ok(z.query_map([teraz], z_wiersza)?.collect::<rusqlite::Result<_>>()?)

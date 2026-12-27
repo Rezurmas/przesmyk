@@ -192,7 +192,7 @@ impl Widok<'_> {
         Ok(())
     }
 
-    /// Po każdym liście, w obie strony. Zwraca, ile ich już jest z rzędu bez człowieka.
+    /// Po naszym liście i po cudzym, którego nie pisał człowiek. Zwraca, ile ich już jest z rzędu bez człowieka.
     /// Nasz list zużywa wcześniejsze kliknięcie, także to z datą z przyszłości, gdy zegar się wtedy spieszył.
     pub fn policz_list(&self, id: i64, czlowiek: bool, moj: Option<i64>) -> Result<u32> {
         Ok(self

@@ -2,7 +2,6 @@
 
 use anyhow::Result;
 use baza::{Osoba, Pytanie, SprawaWBazie, StanPaczki, StanPytania, WynikPytania};
-use tokio::sync::oneshot;
 use wspolne::{
     Nr,
     okno::{Kierunek, Tryb, TypSprawy, Wynik, ZKarty},
@@ -20,8 +19,11 @@ use crate::{
 
 const BRAK_ROZMOWY: &str = "Nie ma otwartej rozmowy Claude Code. Otwórz ją w folderze projektu i kliknij jeszcze raz.";
 
-fn blad(t: &str) -> Result<Wynik> {
-    Ok(Wynik { blad: Some(t.to_owned()), ..Default::default() })
+pub fn blad(t: impl Into<String>) -> Wynik {
+    Wynik { blad: Some(t.into()), ..Default::default() }
+}
+pub fn info(t: &str) -> Wynik {
+    Wynik { info: Some(t.to_owned()), ..Default::default() }
 }
 fn dobrze() -> Result<Wynik> {
     Ok(Wynik::default())
@@ -81,6 +83,12 @@ impl Kontekst<'_> {
             (TypSprawy::Sprawdz, Some(p), _) if p.sesja.as_deref().is_some_and(|x| self.pam.otwarta(x)) => {}
             (TypSprawy::Sprawdz, Some(p), _) => self.odmow_odpowiedzi(&p, Odmowa::Przerwane)?,
             (TypSprawy::BezPliku, _, Some(p)) => self.wycofaj_pytanie(&p)?,
+            // Pytanie jest u nas zamknięte od wysłania odpowiedzi, a po drugiej stronie wciąż na nią czeka
+            (TypSprawy::Wygasl, ..) => {
+                if let Some(Tresc::Odpowiedz { na, .. }) = s.dane.as_deref().and_then(|d| serde_json::from_str(d).ok()) {
+                    self.wyslij(o.id, Nr::losowy(), &Tresc::Odmowa { na, powod: Odmowa::Przerwane })?;
+                }
+            }
             _ => {}
         }
         self.w.usun_sprawe(id)?;
@@ -89,14 +97,14 @@ impl Kontekst<'_> {
 
     pub fn odpisz(&mut self, id: i64, tekst: String) -> Result<Wynik> {
         if tekst.trim().is_empty() {
-            return blad("Napisz coś, zanim wyślesz.");
+            return Ok(blad("Napisz coś, zanim wyślesz."));
         }
         if tekst.len() > MAX_TEKST {
-            return blad("Ten tekst ma ponad 256 KB. Zapisz go do pliku i wyślij plik.");
+            return Ok(blad("Ten tekst ma ponad 256 KB. Zapisz go do pliku i wyślij plik."));
         }
-        let Some(s) = self.w.sprawa(id)? else { return blad("Tego pytania już nie ma.") };
+        let Some(s) = self.w.sprawa(id)? else { return Ok(blad("Tego pytania już nie ma.")) };
         let Some(p) = self.w.pytanie(Kierunek::Od, s.osoba, &s.nr)?.filter(|p| p.stan != StanPytania::Koniec) else {
-            return blad("Tego pytania już nie ma.");
+            return Ok(blad("Tego pytania już nie ma."));
         };
         let o = self.osoba(s.osoba)?;
         self.kliknal(&o)?;
@@ -115,7 +123,7 @@ impl Kontekst<'_> {
     fn tak_pytanie(&mut self, s: &SprawaWBazie, o: &Osoba) -> Result<Wynik> {
         let Some(p) = self.w.pytanie(Kierunek::Od, o.id, &s.nr)? else { return dobrze() };
         match p.stan {
-            StanPytania::Zalaczniki => blad("Poczekaj, aż dojdą załączniki."),
+            StanPytania::Zalaczniki => Ok(blad("Poczekaj, aż dojdą załączniki.")),
             StanPytania::Czlowiek => self.oddaj_claude(&p, s, o),
             _ => dobrze(),
         }
@@ -132,7 +140,7 @@ impl Kontekst<'_> {
         }
         let Some(sesja) = self.rozmowa_dla(s)? else {
             self.postep(p, UOdbiorcy::CzekaNaRozmowe)?;
-            return blad(BRAK_ROZMOWY);
+            return Ok(blad(BRAK_ROZMOWY));
         };
         self.w.stan_pytania(p.id, StanPytania::Rozmowa, self.teraz)?;
         self.w.oddaj_rozmowie(p.id, Some(&sesja))?;
@@ -147,7 +155,7 @@ impl Kontekst<'_> {
             Some(x) => x,
             None => match self.rozmowa_dla(s)? {
                 Some(x) => x,
-                None => return blad(BRAK_ROZMOWY),
+                None => return Ok(blad(BRAK_ROZMOWY)),
             },
         };
         self.w.oddaj_rozmowie(p.id, Some(&sesja))?;
@@ -184,26 +192,8 @@ impl Kontekst<'_> {
         match s.dane.as_deref().and_then(|d| serde_json::from_str(d).ok()) {
             Some(Tresc::Pytanie { tekst, .. }) => {
                 let stare = self.w.pytanie(Kierunek::Do, o.id, &s.nr)?;
-                let nr = Nr::losowy();
                 let sesja = stare.and_then(|p| p.sesja);
-                let id = self.w.dodaj_pytanie(&Pytanie {
-                    id: 0,
-                    nr,
-                    osoba: o.id,
-                    kierunek: Kierunek::Do,
-                    kolejny: 0,
-                    kiedy: self.teraz,
-                    tekst,
-                    zalaczniki: vec![],
-                    stan: StanPytania::Wstrzymane,
-                    sesja: sesja.clone(),
-                    folder: None,
-                    zgoda: 0,
-                    wynik: None,
-                    odpowiedz: None,
-                    postep: None,
-                    zmiana: self.teraz,
-                })?;
+                let (id, nr) = self.nowe_nasze(o.id, tekst, sesja.clone())?;
                 for p in self.w.paczki_pytania(&s.nr)?.into_iter().filter(|p| p.kierunek == Kierunek::Do) {
                     self.nowa_paczka(o.id, p.sciezki, Some(nr), sesja.clone())?;
                 }
@@ -263,9 +253,7 @@ impl Kontekst<'_> {
                 self.odrzuc_paczke(&p)?;
                 return dobrze();
             }
-            self.w.stan_paczki(&nr, StanPaczki::Wycofana)?;
-            self.w.usun_wychodzacy(&nr)?;
-            self.zrob(Skutek::PorzucPaczke(nr));
+            self.zamknij_paczke(&nr, StanPaczki::Wycofana)?;
             if matches!(p.stan, StanPaczki::Zapowiedziana | StanPaczki::Leci) {
                 self.wyslij(o.id, Nr::losowy(), &Tresc::Wycofane { ktore: vec![nr], wygasly: false })?;
             }
@@ -278,7 +266,7 @@ impl Kontekst<'_> {
             return dobrze();
         }
         let Some(l) = self.w.wychodzacy(&nr)? else {
-            return Ok(Wynik { info: Some("To już doszło.".into()), ..Default::default() });
+            return Ok(info("To już doszło."));
         };
         let o = self.osoba(l.osoba)?;
         self.kliknal(&o)?;
@@ -312,7 +300,7 @@ impl Watek {
 
     pub(crate) fn oddaj_rozmowie(&mut self, sprawa: i64, sesja: &str) -> Wynik {
         if !self.pam.otwarta(sesja) {
-            return Wynik { blad: Some("Ta rozmowa jest już zamknięta. Wybierz inną.".into()), ..Wynik::default() };
+            return blad("Ta rozmowa jest już zamknięta. Wybierz inną.");
         }
         self.transakcja(|k| {
             k.w.rozmowa_sprawy(sprawa, sesja)?;
@@ -363,12 +351,7 @@ impl Watek {
                 self.przerysuj_karte();
             }
             ZKarty::Pokaz { sprawa, odpisz } => self.pokaz_w_oknie(sprawa, odpisz),
-            ZKarty::Zatrzymaj { nr } => {
-                if let Some(p) = self.pam.przebieg.as_ref().filter(|p| p.nr == nr).map(|p| p.pytanie) {
-                    self.koniec_karty_pytania(&nr);
-                    self.transakcja(|k| k.zatrzymaj(p));
-                }
-            }
+            ZKarty::Zatrzymaj { nr } => _ = self.transakcja(|k| k.zatrzymaj(&nr)),
             ZKarty::Trzymaj { tak } => self.trzymaj_karte(tak),
             ZKarty::Schowaj => self.zabierz_karte(),
             ZKarty::Tak { .. } | ZKarty::Nie { .. } | ZKarty::RozmowaSprawy { .. } => {}
@@ -379,12 +362,8 @@ impl Watek {
         self.zabierz_karte();
         self.wykonaj(Skutek::System(DoSystemu::PokazOkno { sprawa: Some(sprawa), odpisz }));
     }
-
-    pub(crate) fn odpowiedz_oknu(&mut self, odp: oneshot::Sender<Wynik>, w: Wynik) {
-        self.wykonaj(Skutek::Wynik(odp, w));
-    }
 }
 
 pub fn nie_zapisane() -> Wynik {
-    Wynik { blad: Some("Nie mogę tego zapisać na dysku. Nic się nie zmieniło.".into()), ..Default::default() }
+    blad("Nie mogę tego zapisać na dysku. Nic się nie zmieniło.")
 }

@@ -24,11 +24,18 @@ pub struct Czasy {
     pub zapas_po: Duration,
     pub zapas_dodatek: Duration,
     pub list_granica: Duration,
+    /// Każdy list zostawia u nas wiersz na zawsze, więc od jednej osoby po tylu od ręki następne wchodzą co `list_co`.
+    pub listow_od_reki: u32,
+    pub list_co: Duration,
+    /// Najczęściej co tyle silnik słyszy o nowym adresie, przeszkodzie albo zmianie drogi jednej osoby.
+    pub zmiany_co: Duration,
     pub opoznienie_co: Duration,
     /// Krótka przerwa w dostępie do przekaźnika to jeszcze nie brak internetu. Jego powrót też budzi dzwonienie.
     pub bez_internetu: Duration,
     pub przekazniki_co: Duration,
     pub przekaznik_granica: Duration,
+    /// Najczęściej co tyle zmieniamy przekaźnik, przy którym czekamy, bo znajomy umie nas o to prosić bez końca.
+    pub dom_co: Duration,
     /// Najczęściej co tyle zamykamy działający tor, żeby zadzwonić bliższym przekaźnikiem.
     pub przenosiny_co: Duration,
     pub zapora_co: Duration,
@@ -54,10 +61,14 @@ impl Default for Czasy {
             zapas_po: ms(150),
             zapas_dodatek: ms(50),
             list_granica: s(10),
+            listow_od_reki: 20_000,
+            list_co: ms(500),
+            zmiany_co: s(3),
             opoznienie_co: s(3),
             bez_internetu: s(5),
             przekazniki_co: s(300),
             przekaznik_granica: s(5),
+            dom_co: s(10),
             przenosiny_co: s(600),
             zapora_co: s(600),
             wyjscie_co: s(5),

@@ -381,18 +381,12 @@ mod testy {
         }
         let kody = [Klucz([1; 32]), Klucz([2; 32]), Klucz([255; 32])].map(|k| Kod::z_klucza(&k).to_string());
         let slowa = [trzy_slowa(&[1, 2, 3, 4, 5]), trzy_slowa(&[250, 17, 99, 180, 33])].map(|s| s.join(" "));
-        let miejsce = data_encoding::HEXLOWER.encode(&Kod { przymiotnik: 3, zwierze: 200, cyfry: 7 }.miejsce_spotkania()[..8]);
+        let kod = Kod { przymiotnik: 3, zwierze: 200, cyfry: 7 };
+        assert_ne!(kod.miejsce_spotkania(), Kod { cyfry: 8, ..kod }.miejsce_spotkania());
+        let miejsce = data_encoding::HEXLOWER.encode(&kod.miejsce_spotkania()[..8]);
         let teraz = format!("{} | {} | {} | {miejsce}", &h.finalize().to_hex()[..16], kody.join(", "), slowa.join(", "));
         let wzor = "1d75aba9e6aa0237 | Bajeczny Dzik 2824, Cedrowy Aligator 6358, Twórczy Struś 6885 | \
                     akacja blender sfera, zielnik obuwie wierzba | 23fcc194301c3509";
         assert_eq!(teraz, wzor);
-    }
-
-    #[test]
-    fn kod_z_klucza_jest_staly() {
-        let (a, b) = (Kod::z_klucza(&Klucz([7; 32])), Kod::z_klucza(&Klucz([8; 32])));
-        assert_ne!(a, b);
-        assert_eq!(a, Kod::z_klucza(&Klucz([7; 32])));
-        assert_ne!(a.miejsce_spotkania(), b.miejsce_spotkania());
     }
 }

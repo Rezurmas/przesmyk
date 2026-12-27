@@ -41,7 +41,7 @@ impl Obcy for Echo {
         unreachable!("ta próba nie puka kodem")
     }
     fn przyjmuj_nowych(&self, _: bool) {}
-    fn moj_przekaznik(&self, _: RelayUrl) {}
+    fn oglos_od_nowa(&self) {}
 }
 
 #[derive(Clone, Default)]

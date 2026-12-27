@@ -8,27 +8,21 @@ use tokio::sync::{mpsc, oneshot};
 use wspolne::{
     MINUTA_MS,
     kod::{Kod, Zaproszenie, bez_ogonkow},
-    okno::{Etap, Klopot, Laczenie, Polecenie, PowodKonca, Ruch, Strona, Tryb, TypSprawy, Wtyczka, Wynik, ZKarty},
+    okno::{Etap, Karta, Klopot, Laczenie, Polecenie, PowodKonca, Ruch, Strona, Tryb, TypSprawy, Wtyczka, Wynik},
     styki::{Cel, DecyzjaSpotkania, NowyZnajomy, Predkosc, Spotkanie, StanLacza, ZdarzenieSieci, ZdarzenieSpotkania},
 };
 
 use crate::{
     DoSystemu,
     kontekst::Kontekst,
+    paczki::nieaktualne,
     pamiec::{Doglad, Pukanie, Spotkany, nazwa_folderu, nowe_id},
     ruch,
     skutek::{Budzik, Skutek},
-    sprawy::nie_zapisane,
+    sprawy::{blad, info, nie_zapisane},
     teksty,
     watek::{Watek, Zdarzenie},
 };
-
-fn blad(t: impl Into<String>) -> Wynik {
-    Wynik { blad: Some(t.into()), ..Default::default() }
-}
-fn info(t: &str) -> Wynik {
-    Wynik { info: Some(t.to_owned()), ..Default::default() }
-}
 
 impl Kontekst<'_> {
     /// Ustawia prędkość z ustawień osoby. Kończy też „pełną prędkość”, bo ta jest tylko na jeden plik.
@@ -200,7 +194,7 @@ impl Watek {
             Cel::Zaproszenie(_) => Default::default(), // poznamy, gdy komputer się odezwie
         };
         let doglad = self.dogladaj(id, zdarzenia);
-        self.pam.spotkanie = Some(Spotkany { id, doglad, cel: Some(cel), decyzje, klucz: None, osoba: None, laczenie: laczenie(Etap::Szukam, kod, imie) });
+        self.pam.spotkanie = Some(Spotkany { id, doglad, cel: Some(cel), decyzje, osoba: None, laczenie: laczenie(Etap::Szukam, kod, imie) });
     }
 
     fn ktos_puka(&mut self, s: Spotkanie) {
@@ -229,14 +223,13 @@ impl Watek {
         }
         let p = self.pam.pukania.remove(i);
         let _ = p.decyzje.try_send(DecyzjaSpotkania::Otworz);
-        let (klucz, kod) = p.kto.clone().map(|(k, kod)| (Some(k), kod)).unwrap_or_default();
+        let kod = p.kto.map(|(_, kod)| kod).unwrap_or_default();
         let imie = Kod::czytaj(&kod).map(|k| k.slowa()).unwrap_or_default();
         self.pam.spotkanie = Some(Spotkany {
             id: p.spotkanie,
             doglad: p.doglad,
             cel: None,
             decyzje: p.decyzje,
-            klucz,
             osoba: None,
             laczenie: laczenie(Etap::Parowanie, kod, imie),
         });
@@ -256,8 +249,7 @@ impl Watek {
         }
         let Some(s) = self.pam.spotkanie.as_mut().filter(|s| s.id == id) else { return };
         match z {
-            ZdarzenieSpotkania::Kto { klucz, kod } => {
-                s.klucz = Some(klucz);
+            ZdarzenieSpotkania::Kto { kod, .. } => {
                 s.laczenie.kod = kod.to_string();
                 s.laczenie.imie = kod.slowa();
             }
@@ -279,7 +271,6 @@ impl Watek {
                     Some(osoba) => {
                         if let Some(s) = &mut self.pam.spotkanie {
                             s.osoba = Some(osoba);
-                            s.klucz = Some(n.klucz);
                             s.laczenie.kod = n.kod.to_string();
                             s.laczenie.imie = n.kod.slowa();
                             s.laczenie.etap = Etap::Imie;
@@ -314,20 +305,22 @@ impl Watek {
         let p = &mut self.pam.pukania[i];
         p.kto = Some((klucz, kod.to_string()));
         let id = p.id;
-        let (tak, nie) = ruch::napisy(TypSprawy::Pukanie);
-        let mut karta = crate::paczki::pusta_karta();
-        karta.kod = kod.to_string();
-        karta.od = kod.to_string();
-        karta.pod = "ktoś nowy puka".into();
-        karta.tekst = "Otwórz tylko komuś, z kim właśnie rozmawiasz.".into();
-        karta.przyciski = vec![
-            wspolne::okno::PrzyciskKarty { napis: tak.into(), polecenie: ZKarty::Tak { sprawa: id } },
-            wspolne::okno::PrzyciskKarty { napis: nie.into(), polecenie: ZKarty::Nie { sprawa: id } },
-        ];
         if self.pam.karta.as_ref().is_none_or(|k| k.sprawa.is_none()) {
-            self.na_ekran(karta.clone(), Some(id), None);
-            self.wyslij_ruch(Ruch::Puka { strona: Strona::Prawa, kod: kod.to_string(), karta });
+            self.pokaz_pukanie(id, kod.to_string());
         }
+    }
+
+    pub(crate) fn pokaz_pukanie(&mut self, id: i64, kod: String) {
+        let karta = Karta {
+            kod: kod.clone(),
+            od: kod.clone(),
+            pod: "ktoś nowy puka".into(),
+            tekst: "Otwórz tylko komuś, z kim właśnie rozmawiasz.".into(),
+            przyciski: ruch::przyciski(TypSprawy::Pukanie, id),
+            ..Default::default()
+        };
+        self.na_ekran(karta.clone(), Some(id), None);
+        self.wyslij_ruch(Ruch::Puka { strona: Strona::Prawa, kod, karta });
     }
 
     fn decyzja_spotkania(&mut self, zgadza: bool) -> Wynik {
@@ -384,7 +377,7 @@ impl Watek {
     fn przy_osobie(&mut self, id: i64, f: impl FnOnce(&mut Kontekst, &Osoba) -> Result<Wynik>) -> Wynik {
         self.transakcja(|k| match k.w.osoba(id)? {
             Some(o) => f(k, &o),
-            None => Ok(info("Tej osoby nie ma już na liście.")),
+            None => Ok(nieaktualne()),
         })
         .unwrap_or_else(nie_zapisane)
     }
@@ -422,7 +415,7 @@ impl Watek {
             s.laczenie.folder = Some(nazwa_folderu(&folder));
             s.laczenie.tryb = Tryb::Sam;
         }
-        self.odpowiedz_oknu(odp, w);
+        let _ = odp.send(w);
     }
 
     // ------------------------------------------------------------ polecenia okna
@@ -531,7 +524,7 @@ impl Watek {
                 let siec = self.czesci.siec.clone();
                 self.zadanie(async move {
                     let _ = odp.send(if siec.otworz_port().await {
-                        info("Router otworzył port.")
+                        info("Port otwarty do zamknięcia programu.")
                     } else {
                         blad(format!(
                             "Router nie odpowiedział. Możesz to zrobić ręcznie: w jego ustawieniach przekieruj port UDP {} na ten komputer.",
@@ -544,7 +537,7 @@ impl Watek {
             Polecenie::UkryjOkno => self.system(DoSystemu::UkryjOkno),
             Polecenie::Zakoncz => self.system(DoSystemu::Zakoncz),
         };
-        self.odpowiedz_oknu(odp, w);
+        let _ = odp.send(w);
     }
 
     pub(crate) fn system(&mut self, d: DoSystemu) -> Wynik {

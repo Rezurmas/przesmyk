@@ -166,7 +166,7 @@ fn czlowiek(w: &Widok, pam: &Pamiec, o: &Osoba, pauza: bool, paczki: &[PaczkaWBa
             zrobione: lot.map_or(0, |x| x.zrobione.min(p.co.bajty)),
             mb_s: lot.and_then(|x| x.mb_s),
             zostalo_s: lot.and_then(|x| x.zostalo_s),
-            stan: stan_paczki(w, pam, p, o, pauza)?,
+            stan: stan_paczki(pam, p, o, pauza),
             kiedy: p.kiedy,
         });
     }
@@ -189,9 +189,9 @@ fn czlowiek(w: &Widok, pam: &Pamiec, o: &Osoba, pauza: bool, paczki: &[PaczkaWBa
     })
 }
 
-pub fn stan_paczki(_w: &Widok, pam: &Pamiec, p: &PaczkaWBazie, o: &Osoba, pauza: bool) -> Result<StanDrogi> {
+pub fn stan_paczki(pam: &Pamiec, p: &PaczkaWBazie, o: &Osoba, pauza: bool) -> StanDrogi {
     let polaczony = !pauza && !o.stop && pam.polaczony(&o.klucz);
-    Ok(match p.stan {
+    match p.stan {
         StanPaczki::Spis => StanDrogi::Sprawdza,
         StanPaczki::Zgoda | StanPaczki::Pyta => StanDrogi::CzekaNaZgode,
         StanPaczki::Kolejka => StanDrogi::WKolejce,
@@ -204,7 +204,7 @@ pub fn stan_paczki(_w: &Widok, pam: &Pamiec, p: &PaczkaWBazie, o: &Osoba, pauza:
         _ if !pam.wprost(&o.klucz) => StanDrogi::CzekaNaDroge,
         _ if pam.paczki.get(&p.co.nr).is_some_and(|x| x.sprawdza) => StanDrogi::Sprawdza,
         _ => StanDrogi::Leci,
-    })
+    }
 }
 
 pub fn opis_drogi(s: StanDrogi) -> &'static str {

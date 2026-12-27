@@ -14,7 +14,7 @@ use rand::{Rng, SeedableRng, rngs::StdRng};
 use tokio::{task::spawn_blocking, time::sleep};
 
 use crate::{
-    nadzorca::{Program, para, porownaj, zamknij},
+    nadzorca::{Program, para, porownaj, w_swiecie, zamknij},
     rozmowa::{Licznik, Rozmowca, tresc},
 };
 
@@ -69,8 +69,11 @@ impl Program {
 
 pub async fn badaj(minut: u64, ziarno: u64) -> Result<()> {
     println!("minut: {minut}, ziarno: {ziarno}");
-    let swiat = Swiat::nowy().await;
-    let strony = para(&swiat).await?;
+    w_swiecie(async |swiat| proba(swiat, minut, ziarno).await).await
+}
+
+async fn proba(swiat: &Swiat, minut: u64, ziarno: u64) -> Result<()> {
+    let strony = para(swiat).await?;
     let licznik = Arc::new(Licznik::default());
     let programy = [strony[0].uruchom(None)?, strony[1].uruchom(None)?];
     let mut pytajacy = [Some(strony[0].rozmowca(1, &strony[1], &licznik)), Some(strony[1].rozmowca(1, &strony[0], &licznik))];

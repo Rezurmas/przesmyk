@@ -7,7 +7,7 @@ use std::{
     pin::Pin,
     sync::{
         Arc, Mutex,
-        atomic::{AtomicU64, AtomicUsize, Ordering::Relaxed},
+        atomic::{AtomicU64, Ordering::Relaxed},
     },
     task::{Context, Poll, Waker},
 };
@@ -169,7 +169,6 @@ pub struct Lacze {
     limit: Arc<Limit>,
     miejsca: Arc<Semaphore>,
     zadania: Zamek<JoinSet<()>>,
-    pub otwartych: AtomicUsize,
 }
 
 impl Lacze {
@@ -183,7 +182,6 @@ impl Lacze {
             limit: Arc::new(Limit { zostalo: AtomicU64::new(po), rury: Mutex::default() }),
             miejsca: Arc::new(Semaphore::new(12)),
             zadania: Zamek::default(),
-            otwartych: AtomicUsize::new(0),
         })
     }
     /// Ile bajtów poszło w obie strony.
@@ -208,7 +206,6 @@ impl Kanal for Lacze {
             return Err(BladSieci::BrakDrogiWprost);
         }
         let miejsce = self.miejsca.clone().acquire_owned().await.map_err(|_| BladSieci::PozaZasiegiem)?;
-        self.otwartych.fetch_add(1, Relaxed);
         let (moj, jego) = para(&self.limit, Arc::new(miejsce));
         let (o, kto) = (self.odbiorca.clone(), self.kto);
         self.zadania.lock().await.spawn(async move { o.strumien(kto, jego).await });

@@ -1,7 +1,7 @@
 // Wspólne dla prób okien: strony programu pod prawdziwą polityką treści i przeglądarka bez okna.
 import { createServer } from 'node:http';
 import { spawn } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -18,9 +18,12 @@ export async function otworz() {
   await new Promise((ok) => serwer.once('listening', ok));
   const exe = ['C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', 'C:/Program Files/Microsoft/Edge/Application/msedge.exe'].find(existsSync), profil = mkdtempSync(join(tmpdir(), 'przesmyk-okno-'));
   const edge = spawn(exe, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profil}`, '--no-first-run', '--disable-extensions', '--force-device-scale-factor=1', 'about:blank'], { stdio: 'ignore' });
+  // Edge puszcza pliki profilu chwilę po swoim końcu
+  const skonczyl = new Promise((ok) => edge.once('exit', ok)), usunProfil = () => { try { rmSync(profil, { recursive: true, force: true, maxRetries: 40, retryDelay: 50 }); } catch (e) { console.log(`Został folder ${profil}: ${e.code}`); } };
+  process.once('exit', () => { edge.kill(); usunProfil(); }); // po wyjątku nikt nie zawoła już `zamknij`
   let port; for (let i = 0; !port && i < 200; i++) { await spij(50); try { port = readFileSync(join(profil, 'DevToolsActivePort'), 'utf8').split('\n')[0]; } catch {} }
   return {
-    adres: `http://127.0.0.1:${serwer.address().port}/`, zamknij() { edge.kill(); serwer.close(); },
+    adres: `http://127.0.0.1:${serwer.address().port}/`, async zamknij() { edge.kill(); serwer.close(); await skonczyl; usunProfil(); },
     async karta({ przed = '', w = 384, h = 660, spokojnie = false, dpr = 1 } = {}) {
       const c = await (await fetch(`http://127.0.0.1:${port}/json/new?about:blank`, { method: 'PUT' })).json(), ws = new WebSocket(c.webSocketDebuggerUrl); await new Promise((ok) => (ws.onopen = ok));
       let n = 0; const cz = new Map(), bledy = [];

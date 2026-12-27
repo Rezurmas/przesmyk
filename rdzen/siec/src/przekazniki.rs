@@ -15,8 +15,6 @@ use iroh_relay::{
 use n0_future::{SinkExt, StreamExt};
 use tokio::{task::JoinSet, time::timeout};
 
-/// Znajomy może nam podać najwyżej tyle przekaźników spoza naszej listy, żebyśmy je zmierzyli.
-const CUDZYCH_NA_OSOBE: usize = 3;
 const NAJDLUZSZY_ADRES: usize = 200;
 /// Osoba, która nie zna przekaźnika, dolicza do niego tyle milisekund.
 const NIEZNANY_MS: u32 = 300;
@@ -63,20 +61,24 @@ impl Przekazniki {
     }
 }
 
-/// Adres przekaźnika od znajomego. Trafia do nas z sieci, więc przepuszczamy tylko zwykłe `https` z nazwą domeny.
-pub fn od_znajomego(adres: &str, petla: bool) -> Option<RelayUrl> {
+/// Adres przekaźnika od znajomego. Trafia do nas z sieci, więc spoza naszej listy przepuszczamy tylko zwykłe `https`
+/// z nazwą domeny. Bez innego portu, bo domena może wskazywać na urządzenie w domowej sieci.
+pub fn od_znajomego(adres: &str, nasze: &Przekazniki) -> Option<RelayUrl> {
     if adres.len() > NAJDLUZSZY_ADRES {
         return None;
     }
     let url = adres.parse::<RelayUrl>().ok()?;
-    let zwykly =
-        url.scheme() == "https" && url.domain().is_some_and(|d| d.contains('.')) && url.username().is_empty() && url.password().is_none();
-    (petla || zwykly).then_some(url)
+    let zwykly = url.scheme() == "https"
+        && url.port().is_none()
+        && url.domain().is_some_and(|d| d.contains('.'))
+        && url.username().is_empty()
+        && url.password().is_none();
+    (zwykly || nasze.zna(&url)).then_some(url)
 }
 
 /// Czasy ze strony znajomego: bez śmieci i nie więcej, niż mogłoby mieć sens.
-pub fn czasy_od_znajomego(czasy: Vec<(String, u32)>, petla: bool) -> HashMap<RelayUrl, u32> {
-    czasy.into_iter().take(32).filter_map(|(u, ms)| Some((od_znajomego(&u, petla)?, ms.min(10_000)))).collect()
+pub fn czasy_od_znajomego(czasy: Vec<(String, u32)>, nasze: &Przekazniki) -> HashMap<RelayUrl, u32> {
+    czasy.into_iter().take(32).filter_map(|(u, ms)| Some((od_znajomego(&u, nasze)?, ms.min(10_000)))).collect()
 }
 
 /// Czas obiegu do przekaźnika zwykłym połączeniem, takim samym, jakim pójdą listy.
@@ -127,21 +129,6 @@ pub async fn zmierz_wszystkie(
             None => return wynik,
         }
     }
-}
-
-/// Co mierzyć: naszą listę i kilka przekaźników, przy których czekają znajomi, żeby też mogli je z nami porównać.
-pub fn do_zmierzenia(nasze: &Przekazniki, znajomych: &[HashMap<RelayUrl, u32>]) -> Vec<RelayUrl> {
-    let mut wynik = nasze.adresy();
-    for z in znajomych {
-        let mut cudze: Vec<_> = z.iter().filter(|(u, _)| !nasze.zna(u)).collect();
-        cudze.sort_by_key(|(u, ms)| (**ms, (*u).clone()));
-        for (u, _) in cudze.into_iter().take(CUDZYCH_NA_OSOBE) {
-            if !wynik.contains(u) {
-                wynik.push(u.clone());
-            }
-        }
-    }
-    wynik
 }
 
 /// Najbliższy nam i znajomym razem. Obecny zostaje, dopóki inny nie jest wyraźnie lepszy.
@@ -212,14 +199,21 @@ mod proby {
 
     #[test]
     fn cudze_adresy_sa_przesiewane() {
-        for zly in
-            ["http://p1.example.org", "https://127.0.0.1", "https://[::1]:80", "https://localhost", "https://a:b@p1.example.org", "x"]
-        {
-            assert_eq!(od_znajomego(zly, false), None, "{zly}");
+        let wlasny = "https://p2.example.org:8443";
+        let lista = Przekazniki::tylko([u(1), wlasny.parse().expect("adres")]);
+        for zly in [
+            "http://p1.example.org",
+            "https://127.0.0.1",
+            "https://[::1]:80",
+            "https://localhost",
+            "https://a:b@p1.example.org",
+            "https://p1.example.org:8443",
+            "x",
+        ] {
+            assert_eq!(od_znajomego(zly, &lista), None, "{zly}");
         }
-        assert_eq!(od_znajomego(&format!("https://{}.org", "a".repeat(300)), false), None);
-        assert_eq!(od_znajomego("https://p1.example.org", false), Some(u(1)));
-        let cudze: HashMap<_, _> = (10..30).map(|n| (u(n), 5)).collect();
-        assert_eq!(do_zmierzenia(&Przekazniki::tylko([u(1)]), &[cudze]).len(), 1 + CUDZYCH_NA_OSOBE);
+        assert_eq!(od_znajomego(&format!("https://{}.org", "a".repeat(300)), &lista), None);
+        assert_eq!(od_znajomego("https://p3.example.org:443", &lista), Some(u(3)));
+        assert!(od_znajomego(wlasny, &lista).is_some(), "na naszej liście wolno wszystko");
     }
 }

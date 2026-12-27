@@ -84,7 +84,7 @@ Bierze: zadanie 2, wzory z prób 0A. Daje:
 ```rust
 pub struct Konfig {
     pub tozsamosc: Arc<Tozsamosc>, pub kod: Kod, pub port: Option<u16>, pub przekazniki: Przekazniki,
-    pub katalog: Arc<dyn Katalog>, pub tylko_petla: bool, pub przyjmuj_nowych: bool, pub ostatni_przekaznik: Option<String>,
+    pub katalog: Arc<dyn Katalog>, pub tylko_petla: bool, pub przyjmuj_nowych: bool,
 }
 pub async fn uruchom(k: Konfig, odbiorca: Arc<dyn Odbiorca>) -> anyhow::Result<(Arc<dyn Siec>, mpsc::Receiver<ZdarzenieSieci>)>;
 ```

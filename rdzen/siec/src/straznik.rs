@@ -49,18 +49,20 @@ impl Wezel {
 
     async fn przekazniki(self: Arc<Self>) {
         let (Ok(dns), tls) = (self.punkty.dom.dns_resolver().cloned(), self.punkty.dom.tls_config().clone()) else { return };
-        let mut zmierzone: Option<Instant> = None;
+        let (mut zmierzone, mut przeniesione): (Option<Instant>, Option<Instant>) = (None, None);
         loop {
-            // Gdy nasz przekaźnik milczy, szukamy innego od razu, a nie za kilka minut.
+            // Gdy nasz przekaźnik milczy, szukamy innego od razu, a nie za kilka minut. Także wtedy, gdy ktoś jest z nami
+            // połączony wprost, bo nowe osoby dochodzą tylko przez przekaźnik.
             let co_ile =
-                if self.internet.load(Relaxed) { self.czasy.przekazniki_co } else { POMIAR_NAJCZESCIEJ.min(self.czasy.przekazniki_co) };
+                if self.przekaznik_dziala() { self.czasy.przekazniki_co } else { POMIAR_NAJCZESCIEJ.min(self.czasy.przekazniki_co) };
             if zmierzone.is_none_or(|z| z.elapsed() >= co_ile) {
-                let co = przekazniki::do_zmierzenia(&self.lista, &self.czasy_znajomych());
+                // Tylko nasza lista. Pomiar pokazuje nasz adres IP temu, czyj jest przekaźnik.
+                let co = self.lista.adresy();
                 let czasy = przekazniki::zmierz_wszystkie(co, dns.clone(), tls.clone(), self.czasy.przekaznik_granica).await;
                 zmierzone = Some(Instant::now());
                 let NaszPrzekaznik { url, czasy: poprzednie } = self.przekaznik();
                 self.ustaw_przekaznik(NaszPrzekaznik { url: url.clone(), czasy: czasy.clone() });
-                self.wybierz().await;
+                self.wybierz(&mut przeniesione).await;
                 let po = self.przekaznik();
                 let podobne = poprzednie.len() == czasy.len()
                     && czasy.iter().all(|(u, ms)| poprzednie.get(u).is_some_and(|p| p.abs_diff(*ms) <= (p / 5).max(10)));
@@ -68,12 +70,12 @@ impl Wezel {
                     self.powiedz_o_przekazniku();
                 }
             } else {
-                self.wybierz().await;
+                self.wybierz(&mut przeniesione).await;
             }
             tokio::select! {
                 _ = self.przekazniki_od_nowa.notified() => {}
                 _ = self.zmierz.notified() => zmierzone = None,
-                // Budzimy się częściej, bo w trakcie czekania internet mógł zniknąć.
+                // Budzimy się częściej, bo w trakcie czekania przekaźnik mógł zamilknąć.
                 _ = tokio::time::sleep(co_ile.min(POMIAR_NAJCZESCIEJ)) => {}
             }
         }
@@ -83,16 +85,21 @@ impl Wezel {
         self.wszyscy().iter().map(|o| o.czasy_do_przekaznikow()).collect()
     }
 
-    async fn wybierz(&self) {
+    /// Odłożony wybór nie ginie, bo pętla i tak wraca tu co chwilę.
+    async fn wybierz(&self, przeniesione: &mut Option<Instant>) {
         let NaszPrzekaznik { url: stary, czasy } = self.przekaznik();
+        if czasy.contains_key(&stary) && przeniesione.is_some_and(|p| p.elapsed() < self.czasy.dom_co) {
+            return;
+        }
         let nowy = przekazniki::najblizszy(&self.lista, &czasy, &self.czasy_znajomych(), Some(&stary));
         let Some(ustawienia) = nowy.filter(|n| *n != stary).and_then(|n| self.lista.ustawienia(&n)) else { return };
         self.punkty.przenies(&ustawienia, &stary).await;
         self.ustaw_przekaznik(NaszPrzekaznik { url: ustawienia.url.clone(), czasy });
+        *przeniesione = Some(Instant::now());
         self.zmiany.przekaznik.fetch_add(1, Relaxed);
         self.powiedz_o_przekazniku();
         if let Some(o) = self.obcy.get() {
-            o.moj_przekaznik(ustawienia.url.clone());
+            o.oglos_od_nowa();
         }
     }
 

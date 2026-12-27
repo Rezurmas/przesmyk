@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use iroh::{RelayUrl, endpoint::Connection};
+use iroh::endpoint::Connection;
 use spotkanie::Drzwi;
 use wspolne::styki::{Cel, Spotkanie};
 
@@ -12,7 +12,7 @@ pub trait Obcy: Send + Sync + 'static {
     async fn obsluz(&self, p: Connection);
     fn zapukaj(&self, cel: Cel) -> Spotkanie;
     fn przyjmuj_nowych(&self, tak: bool);
-    fn moj_przekaznik(&self, url: RelayUrl);
+    fn oglos_od_nowa(&self);
 }
 
 #[async_trait]
@@ -26,7 +26,7 @@ impl Obcy for Arc<Drzwi> {
     fn przyjmuj_nowych(&self, tak: bool) {
         Drzwi::przyjmuj_nowych(self, tak)
     }
-    fn moj_przekaznik(&self, url: RelayUrl) {
-        Drzwi::moj_przekaznik(self, url)
+    fn oglos_od_nowa(&self) {
+        Drzwi::oglos_od_nowa(self)
     }
 }

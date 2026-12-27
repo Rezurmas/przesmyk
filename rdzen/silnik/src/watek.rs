@@ -33,11 +33,11 @@ use crate::{
     narzedzia::Uzycie,
     pamiec::{Czekajace, Pamiec, Przebieg, nowe_id},
     skutek::{Budzik, Skutek},
+    sprawy::nie_zapisane,
 };
 
 pub enum Zdarzenie {
     ListZSieci { od: Klucz, tresc: Bytes, odp: oneshot::Sender<Option<Bytes>> },
-    PlikZSieci { od: Klucz, s: Strumien },
     Siec(ZdarzenieSieci),
     Wyslany { osoba: i64, nr: Nr, wynik: Result<Odbior, BladSieci> },
     Pliki(ZdarzeniePlikow),
@@ -77,7 +77,6 @@ pub struct Watek {
     ktore: std::collections::HashMap<u64, Budzik>,
     odpowiedzi: std::collections::HashMap<u64, oneshot::Sender<Odpowiedz>>,
     stan: watch::Sender<Arc<StanOkna>>,
-    numer_stanu: u64,
     /// Lista dla sieci. Jedno zadanie podaje ją po kolei, więc starsza nigdy nie wyprzedzi nowszej.
     osoby: watch::Sender<Vec<Znajomy>>,
     ruch: mpsc::UnboundedSender<Ruch>,
@@ -112,7 +111,6 @@ pub fn uruchom(
         ktore: Default::default(),
         odpowiedzi: Default::default(),
         stan,
-        numer_stanu: 0,
         osoby: watch::channel(vec![]).0,
         ruch,
         system,
@@ -252,6 +250,12 @@ impl Watek {
         }
     }
 
+    /// Samo czytanie nic nie mówi o tym, czy da się zapisywać, więc nie rusza kłopotu z dyskiem.
+    pub(crate) fn odczyt<T>(&self, f: impl FnOnce(&Kontekst) -> Result<T>) -> Option<T> {
+        let w = self.baza.widok();
+        f(&Kontekst { w: &w, pam: &self.pam, k: &self.konfig, klod: &*self.czesci.klod, teraz: (self.konfig.zegar)(), skutki: vec![] }).ok()
+    }
+
     fn blad_bazy(&mut self, e: &anyhow::Error) {
         tracing::error!(blad = format!("{e:#}"), "zdarzenie nieobsłużone");
         // Zwykły błąd logiki nie jest kłopotem z dyskiem, więc okno mówi tylko o tym drugim
@@ -266,13 +270,6 @@ impl Watek {
             Zdarzenie::ListZSieci { od, tresc, odp } => {
                 // Gdy transakcja się nie uda, `odp` przepada razem z nią i nadawca nie dostaje potwierdzenia
                 self.transakcja(|k| k.list_z_sieci(od, &tresc, odp));
-            }
-            Zdarzenie::PlikZSieci { od, s } => {
-                let wolno = self.transakcja(|k| Ok(k.w.osoba_klucza(&od)?.is_some_and(|o| !o.stop) && !k.pauza()?));
-                if wolno == Some(true) {
-                    let p = self.czesci.pliki.clone();
-                    self.tokio.spawn(async move { p.strumien(od, s).await });
-                }
             }
             Zdarzenie::Siec(z) => self.z_sieci(z),
             Zdarzenie::Wyslany { osoba, nr, wynik } => self.wyslany(osoba, nr, wynik),
@@ -306,11 +303,8 @@ impl Watek {
             Zdarzenie::ZKarty(p) => self.z_karty(p),
             Zdarzenie::WybranoFolder { osoba, folder, odp } => self.wybrano_folder(osoba, folder, odp),
             Zdarzenie::WybranoPliki { osoba, sciezki, odp } => {
-                self.transakcja(|k| {
-                    let w = k.wybrano_pliki(osoba, sciezki)?;
-                    k.zrob(Skutek::Wynik(odp, w));
-                    Ok(())
-                });
+                let w = self.transakcja(|k| k.wybrano_pliki(osoba, sciezki)).unwrap_or_else(nie_zapisane);
+                let _ = odp.send(w);
             }
             Zdarzenie::Rozmowa { r, odp } => self.rozmowa(r, odp),
             Zdarzenie::ProcesZniknal(p) => self.zamkniete_rozmowy(&p, None),
@@ -446,7 +440,8 @@ impl Watek {
                     let wynik = klod.odpowiedz(zadanie).await;
                     u.zdarzenie(Zdarzenie::Claude { przebieg: id, wynik });
                 });
-                self.pam.przebieg = Some(Przebieg { id, pytanie, nr, osoba, przerwij: z.abort_handle() });
+                self.pam.przebieg = Some(Przebieg { id, pytanie, osoba, przerwij: z.abort_handle() });
+                self.pokaz_pytanie(nr);
             }
             Skutek::ZatrzymajClaude => {
                 if let Some(p) = self.pam.przebieg.take() {
@@ -478,6 +473,7 @@ impl Watek {
                     z.abort();
                 }
                 self.pam.decyzje.remove(&nr);
+                self.pam.klopoty.remove(&format!("plik {nr}")); // „idzie od nowa” przestaje być prawdą
                 let p = self.czesci.pliki.clone();
                 self.tokio.spawn(async move { p.porzuc(nr).await });
             }
@@ -498,9 +494,6 @@ impl Watek {
                 self.pam.klopoty.insert(k.id.clone(), k);
             }
             Skutek::Budzik(za, b) => self.nastaw(za, b),
-            Skutek::Wynik(odp, w) => {
-                let _ = odp.send(w);
-            }
         }
     }
 
@@ -637,24 +630,11 @@ impl Watek {
     // ------------------------------------------------------------ okno
 
     fn pokaz_stan(&mut self) {
-        match crate::okno::stan(&self.baza.widok(), &self.pam, &self.konfig, self.numer_stanu + 1) {
+        let numer = self.stan.borrow().numer;
+        match crate::okno::stan(&self.baza.widok(), &self.pam, &self.konfig, numer) {
             Err(e) => tracing::error!(blad = format!("{e:#}"), "nie mogę złożyć stanu okna"),
-            Ok(nowy) => {
-                let zmiana = {
-                    let stary = self.stan.borrow();
-                    StanOkna { numer: stary.numer, ..nowy.clone() } != **stary
-                };
-                if zmiana {
-                    self.numer_stanu += 1;
-                    self.stan.send_replace(Arc::new(nowy));
-                }
-            }
+            Ok(nowy) if nowy == **self.stan.borrow() => {}
+            Ok(nowy) => _ = self.stan.send_replace(Arc::new(StanOkna { numer: numer + 1, ..nowy })),
         }
-    }
-}
-
-impl Silnik {
-    pub(crate) fn zdarzenie(&self, z: Zdarzenie) {
-        let _ = self.0.send(z);
     }
 }

@@ -67,17 +67,13 @@ pub struct Konfig {
     /// Gniazda tylko na 127.0.0.1 i ::1, a przekaźniki także po `http`. Do prób.
     pub tylko_petla: bool,
     pub przyjmuj_nowych: bool,
-    /// Przy którym czekaliśmy ostatnio. Od niego zaczynamy, zanim skończy się pierwszy pomiar.
-    pub ostatni_przekaznik: Option<String>,
 }
 
 pub async fn uruchom(k: Konfig, odbiorca: Arc<dyn Odbiorca>) -> anyhow::Result<(Arc<dyn Siec>, mpsc::Receiver<ZdarzenieSieci>)> {
-    let ostatni = k.ostatni_przekaznik.and_then(|u| u.parse().ok());
     let s = Start {
         tozsamosc: k.tozsamosc.clone(),
         gniazda: Gniazda::Port { port: k.port, petla: k.tylko_petla },
         petla: k.tylko_petla,
-        ostatni,
         przekazniki: k.przekazniki,
         czasy: Czasy::default(),
     };
@@ -91,7 +87,6 @@ pub async fn uruchom(k: Konfig, odbiorca: Arc<dyn Odbiorca>) -> anyhow::Result<(
         granice: Granice::default(),
     });
     drzwi.przyjmuj_nowych(k.przyjmuj_nowych);
-    drzwi.moj_przekaznik(wezel.przekaznik().url);
     let _ = wezel.obcy.set(Arc::new(drzwi));
     let w = wezel.clone();
     wezel.zadania.spawn(async move {
@@ -112,16 +107,14 @@ struct Start {
     tozsamosc: Arc<Tozsamosc>,
     gniazda: Gniazda,
     petla: bool,
-    ostatni: Option<iroh::RelayUrl>,
     przekazniki: Przekazniki,
     czasy: Czasy,
 }
 
 impl Start {
     async fn otworz(self, odbiorca: Arc<dyn Odbiorca>) -> anyhow::Result<(Arc<Wezel>, mpsc::Receiver<ZdarzenieSieci>)> {
-        let znany = self.ostatni.and_then(|u| self.przekazniki.ustawienia(&u));
-        let pierwszy = || self.przekazniki.adresy().first().and_then(|u| self.przekazniki.ustawienia(u));
-        let przekaznik = znany.or_else(pierwszy).context("lista przekaźników jest pusta")?;
+        let pierwszy = self.przekazniki.adresy().first().and_then(|u| self.przekazniki.ustawienia(u));
+        let przekaznik = pierwszy.context("lista przekaźników jest pusta")?;
         let url = przekaznik.url.clone();
         let punkty = Punkty::otworz(&self.tozsamosc, self.gniazda, przekaznik).await?;
         let (zdarzenia, mut kolejka) = mpsc::unbounded_channel();

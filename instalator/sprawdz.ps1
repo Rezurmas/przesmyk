@@ -287,7 +287,7 @@ public struct Punkt { public int X, Y; }
         Sprawdz 'odinstalowanie się skończyło' (-not (Get-Process '_unins*' -ErrorAction Ignore))
         Sprawdz 'program się zamknął' (-not (Get-Process przesmyk -ErrorAction Ignore))
         Zniknal
-        if ($kasuj) { Sprawdz 'danych nie ma' (-not (Test-Path "$env:LOCALAPPDATA\Przesmyk") -and -not (Test-Path "$env:ProgramData\Przesmyk")) }
+        if ($kasuj) { Sprawdz 'danych nie ma' (-not (Test-Path "$env:LOCALAPPDATA\Przesmyk") -and -not (Test-Path "$env:ProgramData\Przesmyk*")) }
         else { Sprawdz 'kod i znajomi zostali' (Test-Path "$env:LOCALAPPDATA\Przesmyk\tozsamosc.bin") }
     }
     if ($zle) { Obrazek 'na-koncu' 'nic' }
@@ -379,7 +379,7 @@ else {
     Sprawdz 'instalator skończył bez błędu' ((Uruchom $Instalator $cicho) -eq 0)
     Sprawdz 'odinstalowanie skończyło się bez błędu' ((Odinstaluj '/USUNDANE') -eq 0)
     Zniknal
-    Sprawdz 'danych nie ma' (-not (Test-Path "$env:LOCALAPPDATA\Przesmyk") -and -not (Test-Path "$env:ProgramData\Przesmyk"))
+    Sprawdz 'danych nie ma' (-not (Test-Path "$env:LOCALAPPDATA\Przesmyk") -and -not (Test-Path "$env:ProgramData\Przesmyk*"))
     Sprawdz 'odebrane pliki zostały' (Test-Path $odebrane)
 }
 

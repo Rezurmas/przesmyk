@@ -92,7 +92,6 @@ pub async fn strona(t: &Arc<Tozsamosc>, gniazda: Gniazda, przekazniki: &[RelayUr
         tozsamosc: t.clone(),
         gniazda,
         petla: true,
-        ostatni: None,
         przekazniki: Przekazniki::tylko(przekazniki.iter().cloned()),
         czasy,
     };
@@ -112,6 +111,16 @@ pub fn znajomy(t: &Tozsamosc, przekaznik: Option<&RelayUrl>) -> Znajomy {
 
 pub fn dwoje() -> (Arc<Tozsamosc>, Arc<Tozsamosc>) {
     (Arc::new(Tozsamosc::losowa()), Arc::new(Tozsamosc::losowa()))
+}
+
+/// Dwie strony z tymi samymi przekaźnikami i czasami, już wpisane sobie nawzajem na listę.
+pub async fn poznani(urle: &[RelayUrl], (ga, gb): (Gniazda, Gniazda), czasy: Czasy) -> ([Arc<Tozsamosc>; 2], Strona, Strona) {
+    let (ta, tb) = dwoje();
+    let a = strona(&ta, ga, urle, czasy.clone()).await;
+    let b = strona(&tb, gb, urle, czasy).await;
+    a.siec.osoby(vec![znajomy(&tb, urle.first())]).await;
+    b.siec.osoby(vec![znajomy(&ta, urle.first())]).await;
+    ([ta, tb], a, b)
 }
 
 impl Strona {

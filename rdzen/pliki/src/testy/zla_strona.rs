@@ -86,7 +86,9 @@ impl Zly {
 pub async fn odbiorca(f: &Folder, kawalek: u32, wpisy: &[Wpis]) -> (Strona, Paczka, PathBuf) {
     let b = Strona::nowa(f, "stan-b", kawalek);
     let bajty = wpisy.iter().filter_map(|w| w.bajty).fold(0, u64::saturating_add);
-    let co = Paczka { nr: Nr::losowy(), nazwa: "x".into(), plikow: wpisy.len() as u64, bajty, do_pytania: None };
+    let wierzch: Vec<_> = wpisy.iter().filter(|w| w.rodzic == 0).collect();
+    let nazwa = crate::nazwy::paczki(&wierzch[0].nazwa, wierzch.len());
+    let co = Paczka { nr: Nr::losowy(), nazwa, plikow: wpisy.len() as u64, bajty, do_pytania: None };
     let cel = f.0.join("pobrane");
     b.p.przyjmij(b.ja, co.clone(), cel.clone()).await.unwrap();
     (b, co, cel)
@@ -223,7 +225,7 @@ async fn wiecej_niz_w_zgodzie_odrzucone() {
         vec![wpis(0, "a.bin", Some(u64::MAX)), wpis(0, "b.bin", Some(2))],
     ] {
         let f = Folder::nowy("wiecej");
-        let (mut b, co, cel) = odbiorca(&f, 1000, &[wpis(0, "a", Some(3000))]).await;
+        let (mut b, co, cel) = odbiorca(&f, 1000, &[wpis(0, "a.bin", Some(3000))]).await;
         let json = Spis { stemple: String::new(), wpisy }.zapis();
         let z = Zly::nowy(Lacze::nowe(b.dyn_(), b.ja), co.nr, 1000, vec![]);
         let z = Zly { naglowek: Naglowek { wersja: wersja_spisu(&json), ..z.naglowek }, json, ..z };
@@ -240,7 +242,7 @@ async fn smieci_i_cisza_nie_wieszaja_odbiorcy() {
     let u = Ustawienia { cisza: Duration::from_millis(600), naglowek: Duration::from_millis(300), ..ustawienia(1000) };
     let b = Strona::z(&f, "stan-b", u);
     let wpisy = vec![wpis(0, "a.bin", Some(3000))];
-    let co = Paczka { nr: Nr::losowy(), nazwa: "x".into(), plikow: 1, bajty: 3000, do_pytania: None };
+    let co = Paczka { nr: Nr::losowy(), nazwa: "a.bin".into(), plikow: 1, bajty: 3000, do_pytania: None };
     b.p.przyjmij(b.ja, co.clone(), f.0.join("pobrane")).await.unwrap();
     let l = Lacze::nowe(b.dyn_(), b.ja);
     // Sam początek nagłówka, przypadkowe bajty, a potem poprawna paczka, w której nadawca nagle milknie.

@@ -39,6 +39,7 @@ windows = { version = "0.62.2", features = [
 wspolne.workspace = true
 
 [dev-dependencies]
+iroh-relay = { workspace = true, features = ["server"] }
 socket2 = "0.6.7"
 tracing-subscriber.workspace = true
 

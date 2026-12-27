@@ -77,6 +77,9 @@ pub struct Rozmowa {
     /// Przy `Wiadomosc`: napisał to człowiek, a nie dzwonek Przesmyku. Treści wiadomości nie przekazujemy.
     #[serde(default)]
     pub czlowiek: bool,
+    /// Przy `Start`: skąd się wzięła, słowem Claude Code. „fork” znaczy nowy numer i całą treść innej rozmowy.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub zrodlo: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
@@ -399,6 +402,7 @@ mod testy {
             folder: "f".into(),
             skrzynka: Some(Skrzynka { gniazdo: "tajne-gniazdo".into(), zeton: "tajny-zeton".into() }),
             czlowiek: false,
+            zrodlo: None,
         });
         assert!(!format!("{p:?}").contains("tajn"));
         assert_eq!(serde_json::from_str::<Prosba>(&serde_json::to_string(&p).unwrap()).unwrap(), p);

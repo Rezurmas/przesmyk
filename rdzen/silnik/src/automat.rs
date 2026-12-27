@@ -3,7 +3,7 @@
 use anyhow::Result;
 use baza::{Osoba, Pytanie, StanPytania};
 use wspolne::{
-    DOBA_MS, GODZINA_MS,
+    DOBA_MS, GODZINA_MS, Nr,
     okno::{Kierunek, Klopot, Ruch, Tryb, TypSprawy},
     protokol::{Autor, MAX_TEKST, Tresc, UOdbiorcy},
     styki::{BladKlod, Zadanie},
@@ -49,14 +49,12 @@ impl Kontekst<'_> {
             let o = self.osoba(p.osoba)?;
             let Some(folder) = o.folder.clone().filter(|_| self.zgoda_wazna(&p, &o).unwrap_or(false)) else {
                 self.na_karte(&p, teksty::ZGODA_ZMIENIONA)?;
-                self.postep(&p, UOdbiorcy::CzekaNaZgode)?;
                 continue;
             };
             if p.sesja.as_deref() != Some(Z_KLIKNIECIA)
                 && let Some(powod) = self.wyczerpany_limit(&o)?
             {
                 self.na_karte(&p, &powod)?;
-                self.postep(&p, UOdbiorcy::CzekaNaZgode)?;
                 continue;
             }
             // Liczy się rozpoczęte, więc także to, które się nie uda
@@ -101,14 +99,20 @@ impl Kontekst<'_> {
                 self.zrob(Skutek::ZatrzymajClaude);
                 self.zrob(Skutek::Automat);
             }
-            if p.stan != StanPytania::Zalaczniki {
-                self.na_karte(&p, teksty::ZGODA_ZMIENIONA)?;
-                self.postep(&p, UOdbiorcy::CzekaNaZgode)?;
-            } else if p.folder.is_some() {
-                self.w.zgoda_pytania(p.id, p.zgoda, None)?;
-                let id = self.sprawa_pytania(&p, Some(teksty::ZGODA_ZMIENIONA))?;
-                self.zrob(Skutek::Sprawa(id));
-            }
+            self.zabierz_claude(&p, teksty::ZGODA_ZMIENIONA)?;
+        }
+        Ok(())
+    }
+
+    /// Pytanie, które miał dostać ograniczony Claude, wraca do człowieka. Bez folderu nie ruszy samo także wtedy, gdy dojdą załączniki.
+    fn zabierz_claude(&mut self, p: &Pytanie, pod: &str) -> Result<()> {
+        if p.stan != StanPytania::Zalaczniki {
+            return self.na_karte(p, pod);
+        }
+        if p.folder.is_some() {
+            self.w.zgoda_pytania(p.id, p.zgoda, None)?;
+            let id = self.sprawa_pytania(p, Some(pod))?;
+            self.zrob(Skutek::Sprawa(id));
         }
         Ok(())
     }
@@ -138,22 +142,29 @@ impl Kontekst<'_> {
                     let tekst = "Skończył się Twój limit Claude'a. Pytania poczekają na Ciebie.".to_owned();
                     self.zrob(Skutek::Klopot(Klopot::programu("claude", tekst)));
                 }
-                self.na_karte(&p, &e.to_string())?;
-                self.postep(&p, UOdbiorcy::CzekaNaZgode)
+                self.na_karte(&p, &e.to_string())
             }
         }
     }
 
-    /// Człowiek nacisnął „Zatrzymaj”.
-    pub fn zatrzymaj(&mut self, id: i64) -> Result<()> {
-        if let Some(p) = self.w.pytanie_id(id)?.filter(|p| p.stan == StanPytania::Czyta) {
+    /// Pytanie, na które odpowie ograniczony Claude: teraz, gdy przyjdzie jego kolej albo gdy dojdą załączniki.
+    pub fn dla_claude(&self, nr: &Nr) -> Result<Vec<Pytanie>> {
+        let mut p = self.w.pytania_w_stanie(Kierunek::Od, &[StanPytania::Czyta, StanPytania::Kolejka, StanPytania::Zalaczniki])?;
+        p.retain(|p| p.nr == *nr && p.folder.is_some());
+        Ok(p)
+    }
+
+    /// Człowiek nacisnął „Zatrzymaj”. Claude mógł jeszcze nie zacząć, bo pytanie czeka na swoją kolej albo na pliki.
+    pub fn zatrzymaj(&mut self, nr: &Nr) -> Result<()> {
+        for p in self.dla_claude(nr)? {
             let o = self.osoba(p.osoba)?;
             self.kliknal(&o)?;
-            self.na_karte(&p, "Claude zatrzymany. Nic nie wyszło.")?;
-            self.postep(&p, UOdbiorcy::CzekaNaZgode)?;
+            self.zabierz_claude(&p, "Claude zatrzymany. Nic nie wyszło.")?;
+            if p.stan == StanPytania::Czyta {
+                self.zrob(Skutek::ZatrzymajClaude);
+                self.zrob(Skutek::Automat);
+            }
         }
-        self.zrob(Skutek::ZatrzymajClaude);
-        self.zrob(Skutek::Automat);
         Ok(())
     }
 }
@@ -165,7 +176,6 @@ impl Watek {
         if wynik.is_ok() {
             self.pam.klopoty.remove("claude");
         }
-        self.koniec_karty_pytania(&p.nr);
         self.transakcja(|k| k.odpowiedz_claude(p.pytanie, wynik));
         self.wykonaj(Skutek::Automat);
     }

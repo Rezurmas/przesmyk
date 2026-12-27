@@ -6,7 +6,7 @@ use anyhow::Result;
 use baza::{Osoba, PaczkaWBazie, StanPaczki, StanPytania, WynikPytania};
 use wspolne::{
     DOBA_MS, Klucz, Nr,
-    okno::{Karta, Kierunek, Klopot, Ruch, TypSprawy, Wynik},
+    okno::{Kierunek, Klopot, Ruch, TypSprawy, Wynik, nazwa_pliku},
     protokol::{DecyzjaPaczki, Paczka, Tresc},
     styki::{BladPlikow, Spisane, ZdarzeniePlikow},
 };
@@ -16,15 +16,23 @@ use crate::{
     kontekst::{Kontekst, TrescSprawy},
     pamiec::{WLocie, nazwa_folderu},
     skutek::{Budzik, Skutek},
+    sprawy::info,
     teksty,
     watek::{Watek, Zdarzenie},
 };
 
 /// Tyle od jednej osoby wchodzi na dobę bez pytania, liczone po rozpakowaniu.
 const BEZ_PYTANIA: u64 = 5_000_000_000;
+/// Najmniej tyle bierze z dobowej granicy każdy plik, także pusty, bo tyle zajmuje na dysku razem ze swoim wpisem.
+const WAGA_PLIKU: u64 = 5120;
 /// Tyle przesyłek od jednej osoby idzie naraz, reszta czeka.
 const NARAZ: usize = 3;
 const MAX_PLIKOW: u64 = 200_000;
+
+/// Tyle paczka bierze z dobowej granicy. Same foldery też coś zajmują.
+fn waga(p: &Paczka) -> u64 {
+    p.bajty.max(p.plikow.max(1).saturating_mul(WAGA_PLIKU))
+}
 
 impl Kontekst<'_> {
     // ------------------------------------------------------------ wysyłanie
@@ -108,7 +116,7 @@ impl Kontekst<'_> {
             }
             DecyzjaPaczki::Odrzucona => return self.paczka_przepadla(nr, StanPaczki::Odrzucona, "Druga osoba tego nie przyjęła."),
             DecyzjaPaczki::ZlySpis => {
-                return self.paczka_przepadla(nr, StanPaczki::Odrzucona, "Ma za dużo plików albo nazwy, których nie da się zapisać.");
+                return self.paczka_przepadla(nr, StanPaczki::Odrzucona, "Ma za dużo plików, inną zawartość niż w zapowiedzi albo nazwy, których nie da się zapisać.");
             }
             DecyzjaPaczki::CzekaNaZgode | DecyzjaPaczki::WKolejce | DecyzjaPaczki::BrakMiejsca | DecyzjaPaczki::Inna => {
                 if p.stan == StanPaczki::Leci {
@@ -121,11 +129,10 @@ impl Kontekst<'_> {
     }
 
     /// Odbiorca ma całość. Ta wiadomość wystarczy, nawet gdy padliśmy tuż przed końcem wysyłania.
+    /// Liczy się też po naszym wycofaniu: minęło się z ostatnim bajtem, a pliki już tam leżą.
     pub fn paczka_doszla(&mut self, o: &Osoba, nr: &Nr) -> Result<()> {
-        if let Some(p) = self.w.paczka(nr)?.filter(|p| p.osoba == o.id && p.kierunek == Kierunek::Do && p.stan.otwarta()) {
-            self.w.stan_paczki(nr, StanPaczki::Gotowa)?;
-            self.w.usun_wychodzacy(nr)?;
-            self.zrob(Skutek::PorzucPaczke(*nr));
+        if let Some(p) = self.w.paczka(nr)?.filter(|p| p.osoba == o.id && p.kierunek == Kierunek::Do && (p.stan.otwarta() || p.stan == StanPaczki::Wycofana)) {
+            self.zamknij_paczke(nr, StanPaczki::Gotowa)?;
             self.zrob(Skutek::Ruch(ruch_pliku(&p, o, 1.0, None)));
             self.predkosc(o); // koniec „pełnej prędkości”, była tylko dla tego pliku
         }
@@ -136,9 +143,7 @@ impl Kontekst<'_> {
     pub fn paczka_przepadla(&mut self, nr: &Nr, stan: StanPaczki, dlaczego: &str) -> Result<()> {
         let Some(p) = self.w.paczka(nr)?.filter(|p| p.stan.otwarta()) else { return Ok(()) };
         let zapowiedziana = matches!(p.stan, StanPaczki::Zapowiedziana | StanPaczki::Leci);
-        self.w.stan_paczki(nr, stan)?;
-        self.w.usun_wychodzacy(nr)?;
-        self.zrob(Skutek::PorzucPaczke(*nr));
+        self.zamknij_paczke(nr, stan)?;
         let nazwa = teksty::skroc(&p.co.nazwa, 60);
         let zdanie = format!("„{nazwa}”: {}", male(dlaczego));
         let pytanie = match p.co.do_pytania {
@@ -177,20 +182,24 @@ impl Kontekst<'_> {
             self.paczka_przepadla(nr, StanPaczki::Wycofana, &zdanie(&BladPlikow::Wieksza))?;
             return Ok(None);
         }
-        self.w.stan_paczki(nr, StanPaczki::Wycofana)?;
-        self.w.usun_wychodzacy(nr)?;
-        self.zrob(Skutek::PorzucPaczke(*nr));
+        self.zamknij_paczke(nr, StanPaczki::Wycofana)?;
         self.wyslij(p.osoba, Nr::losowy(), &Tresc::Wycofane { ktore: vec![*nr], wygasly: false })?;
         self.nowa_paczka(p.osoba, p.sciezki, None, p.sesja).map(Some)
+    }
+
+    /// Paczka dalej nie idzie, więc jej zapowiedź i wszystko, co o niej pamięta moduł plików, też nie są już potrzebne.
+    pub fn zamknij_paczke(&mut self, nr: &Nr, stan: StanPaczki) -> Result<()> {
+        self.w.stan_paczki(nr, stan)?;
+        self.w.usun_wychodzacy(nr)?;
+        self.zrob(Skutek::PorzucPaczke(*nr));
+        Ok(())
     }
 
     /// Kończy wszystkie niedokończone paczki pytania i mówi, które to były.
     pub fn zamknij_paczki(&mut self, pytanie: &Nr, k: Kierunek, stan: StanPaczki) -> Result<Vec<Nr>> {
         let mut zamkniete = vec![];
         for p in self.w.paczki_pytania(pytanie)?.into_iter().filter(|p| p.kierunek == k && p.stan.otwarta()) {
-            self.w.stan_paczki(&p.co.nr, stan)?;
-            self.w.usun_wychodzacy(&p.co.nr)?;
-            self.zrob(Skutek::PorzucPaczke(p.co.nr));
+            self.zamknij_paczke(&p.co.nr, stan)?;
             zamkniete.push(p.co.nr);
         }
         Ok(zamkniete)
@@ -202,7 +211,8 @@ impl Kontekst<'_> {
         if self.w.paczka(&co.nr)?.is_some() {
             return Ok(()); // cudzy numer, który już mamy, niczego nie zmienia
         }
-        let co = Paczka { nazwa: teksty::nazwa_pliku(&co.nazwa), ..co };
+        let co = Paczka { nazwa: nazwa_pliku(&co.nazwa), ..co };
+        let nr = co.nr;
         let zly = co.plikow > MAX_PLIKOW || co.plikow == 0 && co.bajty > 0;
         let p = PaczkaWBazie {
             co,
@@ -215,24 +225,39 @@ impl Kontekst<'_> {
         };
         self.w.dodaj_paczke(&p)?;
         if zly {
-            return self.zdecyduj(&p, DecyzjaPaczki::ZlySpis);
+            return self.zdecyduj(o.id, nr, DecyzjaPaczki::ZlySpis);
         }
         if let Some(q) = p.co.do_pytania {
             // Załącznik pytania, które już się skończyło, nie ma po co przychodzić
             if self.w.pytanie(Kierunek::Od, o.id, &q)?.is_some_and(|q| q.stan == StanPytania::Koniec) {
-                self.w.stan_paczki(&p.co.nr, StanPaczki::Odrzucona)?;
-                return self.zdecyduj(&p, DecyzjaPaczki::Odrzucona);
+                self.w.stan_paczki(&nr, StanPaczki::Odrzucona)?;
+                return self.zdecyduj(o.id, nr, DecyzjaPaczki::Odrzucona);
             }
         }
         self.rusz_kolejke(o)?;
-        if self.w.paczka(&p.co.nr)?.is_some_and(|x| x.stan == StanPaczki::Kolejka) {
-            self.zdecyduj(&p, DecyzjaPaczki::WKolejce)?;
+        if self.w.paczka(&nr)?.is_some_and(|x| x.stan == StanPaczki::Kolejka) {
+            self.zdecyduj(o.id, nr, DecyzjaPaczki::WKolejce)?;
         }
         Ok(())
     }
 
-    fn zdecyduj(&mut self, p: &PaczkaWBazie, decyzja: DecyzjaPaczki) -> Result<()> {
-        self.wyslij(p.osoba, Nr::losowy(), &Tresc::DecyzjaPaczki { paczka: p.co.nr, decyzja })?;
+    /// Decyzje, których ta osoba jeszcze nie odebrała.
+    fn decyzje_w_kolejce(&self, osoba: i64) -> Result<impl Iterator<Item = (Nr, Nr)>> {
+        let listy = self.w.wychodzace(osoba)?.into_iter();
+        Ok(listy.filter_map(|l| if let Tresc::DecyzjaPaczki { paczka, .. } = l.tresc { Some((l.nr, paczka)) } else { None }))
+    }
+
+    /// Kto nie odbiera decyzji, nie może przysyłać następnych paczek bez końca. Jego list poczeka i wejdzie, gdy tamte wyjdą.
+    pub fn za_duzo_decyzji(&self, osoba: i64, granica: usize) -> Result<bool> {
+        Ok(self.decyzje_w_kolejce(osoba)?.count() >= granica)
+    }
+
+    /// O jednej paczce czeka tylko ostatnie słowo.
+    pub fn zdecyduj(&mut self, osoba: i64, nr: Nr, decyzja: DecyzjaPaczki) -> Result<()> {
+        for (list, _) in self.decyzje_w_kolejce(osoba)?.filter(|(_, paczka)| *paczka == nr) {
+            self.w.usun_wychodzacy(&list)?;
+        }
+        self.wyslij(osoba, Nr::losowy(), &Tresc::DecyzjaPaczki { paczka: nr, decyzja })?;
         Ok(())
     }
 
@@ -242,13 +267,13 @@ impl Kontekst<'_> {
         let mut leci = paczki.iter().filter(|p| p.stan == StanPaczki::Leci).count();
         for p in paczki.into_iter().filter(|p| p.stan == StanPaczki::Kolejka) {
             let (_, dzis) = self.w.zuzyte(Some(&o.klucz), "pliki", self.teraz - DOBA_MS, self.teraz)?;
-            let sama = o.wpuszcza && dzis.saturating_add(p.co.bajty) <= BEZ_PYTANIA;
+            let sama = o.wpuszcza && dzis.saturating_add(waga(&p.co)) <= BEZ_PYTANIA;
             if !sama {
                 self.zapytaj_o_paczke(&p, None)?;
-                self.zdecyduj(&p, DecyzjaPaczki::CzekaNaZgode)?;
+                self.zdecyduj(p.osoba, p.co.nr, DecyzjaPaczki::CzekaNaZgode)?;
             } else if leci < NARAZ {
                 leci += 1;
-                self.w.zuzyj(&o.klucz, "pliki", self.teraz, p.co.bajty)?;
+                self.w.zuzyj(&o.klucz, "pliki", self.teraz, waga(&p.co))?;
                 self.wpusc(&p, o)?;
             }
         }
@@ -274,14 +299,14 @@ impl Kontekst<'_> {
     }
 
     pub fn folder_osoby(&self, o: &Osoba) -> PathBuf {
-        self.k.pobrane.join(teksty::nazwa_pliku(&o.imie))
+        self.k.pobrane.join(nazwa_pliku(&o.imie))
     }
 
     /// Człowiek nie chce tej paczki. O załączniku nadawca zdecyduje sam: pytanie bez pliku albo wycofanie.
     pub fn odrzuc_paczke(&mut self, p: &PaczkaWBazie) -> Result<()> {
         self.w.stan_paczki(&p.co.nr, StanPaczki::Odrzucona)?;
         self.zrob(Skutek::PorzucPaczke(p.co.nr));
-        self.zdecyduj(p, DecyzjaPaczki::Odrzucona)?;
+        self.zdecyduj(p.osoba, p.co.nr, DecyzjaPaczki::Odrzucona)?;
         let o = self.osoba(p.osoba)?;
         self.rusz_kolejke(&o)
     }
@@ -293,7 +318,7 @@ impl Kontekst<'_> {
             return Ok(());
         };
         match wynik {
-            Ok(()) => self.zdecyduj(&p, DecyzjaPaczki::Przyjeta),
+            Ok(()) => self.zdecyduj(p.osoba, nr, DecyzjaPaczki::Przyjeta),
             Err(e) => self.nie_da_sie(&p, &e),
         }
     }
@@ -307,21 +332,23 @@ impl Kontekst<'_> {
         self.zrob(Skutek::PorzucPaczke(p.co.nr));
         if matches!(e, BladPlikow::ZlySpis | BladPlikow::ZaDuzo) {
             self.w.stan_paczki(&p.co.nr, StanPaczki::Odrzucona)?;
-            self.zdecyduj(p, DecyzjaPaczki::ZlySpis)?;
+            self.zdecyduj(p.osoba, p.co.nr, DecyzjaPaczki::ZlySpis)?;
         } else {
             self.zapytaj_o_paczke(p, Some(&zdanie(e)))?;
             // Innego kłopotu nadawca nie zrozumie, a decyzja i tak wróciła do człowieka
-            self.zdecyduj(p, if *e == BladPlikow::BrakMiejsca { DecyzjaPaczki::BrakMiejsca } else { DecyzjaPaczki::CzekaNaZgode })?;
+            let d = if *e == BladPlikow::BrakMiejsca { DecyzjaPaczki::BrakMiejsca } else { DecyzjaPaczki::CzekaNaZgode };
+            self.zdecyduj(p.osoba, p.co.nr, d)?;
         }
         let o = self.osoba(p.osoba)?;
         self.rusz_kolejke(&o)
     }
 
     fn odebrana(&mut self, nr: &Nr, gdzie: &[PathBuf]) -> Result<()> {
-        // Skończona wcześniej, a nadawca pyta jeszcze raz: potwierdzenie mogło przepaść razem z programem
-        let Some(p) = self.w.paczka(nr)?.filter(|p| p.kierunek == Kierunek::Od && p.stan != StanPaczki::Wycofana) else { return Ok(()) };
+        // Skończona wcześniej, a nadawca pyta jeszcze raz: potwierdzenie mogło przepaść razem z programem.
+        // Wycofana też się liczy: pliki mają już swoje nazwy, więc wycofanie się spóźniło i nadawca ma o tym wiedzieć.
+        let Some(p) = self.w.paczka(nr)?.filter(|p| p.kierunek == Kierunek::Od) else { return Ok(()) };
         if p.stan != StanPaczki::Gotowa {
-            self.w.sciezki_paczki(nr, gdzie)?;
+            self.w.sciezki_paczki(nr, gdzie, self.teraz)?;
             self.w.stan_paczki(nr, StanPaczki::Gotowa)?;
         }
         self.wyslij(p.osoba, Nr::losowy(), &Tresc::PaczkaCala { paczka: *nr })?;
@@ -333,8 +360,8 @@ impl Kontekst<'_> {
     }
 }
 
-fn nieaktualne() -> Wynik {
-    Wynik { info: Some("Tej osoby nie ma już na liście.".into()), ..Default::default() }
+pub fn nieaktualne() -> Wynik {
+    info("Tej osoby nie ma już na liście.")
 }
 
 fn zdanie(e: &BladPlikow) -> String {
@@ -401,7 +428,7 @@ impl Watek {
     pub(crate) fn pokaz_odebrane(&mut self, osoba: i64) -> Wynik {
         match self.transakcja(|k| Ok(k.w.osoba(osoba)?.map(|o| k.folder_osoby(&o)))) {
             Some(Some(f)) if f.is_dir() => self.system(DoSystemu::PokazFolder(f)),
-            Some(Some(_)) => Wynik { info: Some("Nic jeszcze nie przyszło.".into()), ..Default::default() },
+            Some(Some(_)) => info("Nic jeszcze nie przyszło."),
             _ => nieaktualne(),
         }
     }
@@ -474,15 +501,16 @@ impl Watek {
             }
             ZdarzeniePlikow::Sprawdzam { nr } => self.pam.paczki.entry(nr).or_default().sprawdza = true,
             ZdarzeniePlikow::OdNowa { nr, powod } => {
-                self.pam.paczki.entry(nr).or_default().zrobione = 0;
-                if let Ok(Some(p)) = self.baza.widok().paczka(&nr) {
+                // Spóźniona wieść o paczce, która już się skończyła, wróciłaby na ekran na zawsze
+                if let Some(p) = self.baza.widok().paczka(&nr).ok().flatten().filter(|p| p.stan == StanPaczki::Leci) {
+                    self.pam.paczki.entry(nr).or_default().zrobione = 0;
                     self.wykonaj(Skutek::Klopot(Klopot::do_zamkniecia(format!("plik {nr}"), Some(p.osoba), powod)));
                 }
             }
             ZdarzeniePlikow::Odebrana { nr, gdzie } => {
                 self.transakcja(|k| k.odebrana(&nr, &gdzie));
                 self.pam.paczki.remove(&nr);
-                if let Ok(Some(p)) = self.baza.widok().paczka(&nr) {
+                if let Some(p) = self.baza.widok().paczka(&nr).ok().flatten().filter(|p| p.stan == StanPaczki::Gotowa) {
                     self.pokaz_plik(&p, 1.0, None);
                 }
             }
@@ -529,22 +557,6 @@ pub fn pliki_pytania(k: &Kontekst, pytanie: &Nr) -> Result<Vec<PathBuf>> {
         w.extend(p.sciezki);
     }
     Ok(w)
-}
-
-/// Karta o niczym: miejsce na treść, gdy sprawa zniknęła, zanim zdążyliśmy ją pokazać.
-pub fn pusta_karta() -> Karta {
-    Karta {
-        kod: String::new(),
-        strona: wspolne::okno::Strona::default(),
-        od: String::new(),
-        pod: String::new(),
-        tekst: String::new(),
-        stan: String::new(),
-        przyciski: vec![],
-        rozmowy: vec![],
-        rozmowa: None,
-        jeszcze: 0,
-    }
 }
 
 /// Czy ścieżka leży w folderze. Obie są już rozwinięte z dowiązań, a Windows nie odróżnia wielkości liter.

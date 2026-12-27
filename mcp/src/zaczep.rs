@@ -17,6 +17,7 @@ struct Wejscie {
     cwd: String,
     #[serde(default)]
     prompt: String,
+    source: Option<String>,
 }
 
 pub fn uruchom(ktory: &str) {
@@ -54,6 +55,7 @@ fn zglos(zdarzenie: ZdarzenieRozmowy) -> Option<String> {
         folder: w.cwd,
         skrzynka,
         czlowiek: zdarzenie == ZdarzenieRozmowy::Wiadomosc && pisze_czlowiek(&w.prompt),
+        zrodlo: w.source,
     };
     match k.zapytaj(&Prosba::Rozmowa(r)).ok()? {
         Odpowiedz::Dobrze { dopisz } => dopisz,

@@ -10,18 +10,20 @@ mod upuszczanie;
 mod zegar;
 
 use std::{
+    io::ErrorKind,
     path::Path,
     sync::Arc,
     time::{Duration, SystemTime},
 };
 
-use anyhow::{Context, Result, ensure};
+use anyhow::{Context, Result, bail, ensure};
 use calosc::{Calosc, Ustawienia};
 use silnik::{Czasy, DoSystemu, Silnik, Wyjscia};
 use spotkanie::KatalogPkarr;
 use tauri::{AppHandle, Emitter, Manager, RunEvent, WindowEvent};
 use tokio::sync::{mpsc, watch};
 use tracing_appender::rolling::{RollingFileAppender, Rotation};
+use windows_sys::Win32::Foundation::ERROR_PIPE_BUSY;
 use wspolne::{
     okno::{StanOkna, Wynik},
     profil::Profil,
@@ -43,7 +45,7 @@ fn main() {
 fn uruchom() -> Result<()> {
     let profil = Profil::z_otoczenia()?;
     let cicho = std::env::args().any(|a| a == system::CICHO);
-    if juz_dziala(&profil, cicho) {
+    if juz_dziala(&profil, cicho, false)? {
         return Ok(());
     }
     dziennik(&profil.folder_dziennika())?;
@@ -67,7 +69,7 @@ fn uruchom() -> Result<()> {
     let (calosc, wyjscia) = match rt.block_on(calosc::uruchom(ustawienia)) {
         Ok(x) => x,
         // Dwa kliknięcia w ikonę naraz: ten drugi zdążył wystartować między sprawdzeniem a startem
-        Err(_) if juz_dziala(&profil, cicho) => return Ok(()),
+        Err(_) if juz_dziala(&profil, cicho, true)? => return Ok(()),
         Err(e) => return Err(e),
     };
     tracing::info!(wersja = env!("CARGO_PKG_VERSION"), "start");
@@ -113,9 +115,19 @@ fn uruchom() -> Result<()> {
 }
 
 /// Gdy program już działa na tym koncie, ma tylko pokazać okno. Cichy start nie pokazuje niczego.
-fn juz_dziala(profil: &Profil, cicho: bool) -> bool {
+/// Błąd: nazwę potoku trzyma ktoś obcy, więc program i tak by nie ruszył. Zajęte miejsca mówią o tym dopiero `po_probie` startu,
+/// bo nasz program zawsze ma następne wolne.
+fn juz_dziala(profil: &Profil, cicho: bool, po_probie: bool) -> Result<bool> {
     let prosba = if cicho { Prosba::Kim } else { Prosba::PokazOkno };
-    Klient::polacz(&profil.rura, Duration::from_secs(1)).and_then(|mut k| k.zapytaj(&prosba)).is_ok()
+    match Klient::polacz(&profil.rura, Duration::from_secs(1)).and_then(|mut k| k.zapytaj(&prosba)) {
+        Ok(_) => Ok(true),
+        // Konta programu z prawami administratora czasem nie da się odczytać, więc zdanie mówi o obu powodach
+        Err(e) if e.kind() == ErrorKind::PermissionDenied || po_probie && e.raw_os_error() == Some(ERROR_PIPE_BUSY as i32) => bail!(
+            "Miejsce, przez które Przesmyk łączy się z Claude Code, zajął program z innego konta Windows albo uruchomiony jako administrator. \
+             Wyloguj inne konto Windows albo zamknij tamten program i uruchom Przesmyk jeszcze raz."
+        ),
+        Err(_) => Ok(false),
+    }
 }
 
 /// Pisze tylko nasz kod. Biblioteki sieciowe wpisywałyby do dziennika adresy, więc milczą wszystkie, także te przyszłe.
@@ -241,5 +253,57 @@ fn blad(r: Result<()>, tekst: &str) -> Wynik {
 pub(crate) fn oddaj(app: &AppHandle, w: Wynik) {
     if w.info.is_some() || w.blad.is_some() {
         let _ = app.emit_to(okno::GLOWNE, "wynik", w);
+    }
+}
+
+#[cfg(test)]
+mod testy {
+    use super::*;
+    use tokio::{io::BufReader, net::windows::named_pipe::ServerOptions};
+    use wspolne::{Nr, rura};
+
+    fn profil() -> Profil {
+        Profil::nowy("proba", Some(&std::env::temp_dir().join(format!("przesmyk-start-{}", Nr::losowy())))).unwrap()
+    }
+
+    fn cudzy(p: &Profil, cicho: bool, po_probie: bool) {
+        let e = juz_dziala(p, cicho, po_probie).unwrap_err().to_string();
+        assert!(e.contains("innego konta Windows") && !e.contains("już działa"), "{e}");
+    }
+
+    /// Potok, który tylko nadaje, odmawia otwarcia do zapisu tak samo jak potok zamknięty przed innym kontem.
+    #[tokio::test]
+    async fn cudzy_potok_to_nie_nasz_program() {
+        let p = profil();
+        assert!(!juz_dziala(&p, true, false).unwrap(), "nikt nie trzyma potoku");
+        let _obcy = ServerOptions::new().first_pipe_instance(true).access_inbound(false).create(&p.rura).unwrap();
+        for cicho in [true, false] {
+            cudzy(&p, cicho, false);
+        }
+    }
+
+    /// Przed startem to może być chwilowy tłok, a po nieudanym starcie już nie.
+    #[tokio::test]
+    async fn cudzy_potok_bez_wolnego_miejsca() {
+        let p = profil();
+        let _obcy = ServerOptions::new().first_pipe_instance(true).max_instances(1).create(&p.rura).unwrap();
+        let _polaczony = std::fs::OpenOptions::new().read(true).write(true).open(&p.rura).unwrap();
+        assert!(!juz_dziala(&p, true, false).unwrap());
+        assert!(rura::serwer(&p.rura, true).is_err(), "program nie ruszy");
+        cudzy(&p, true, true);
+    }
+
+    /// Drugie kliknięcie w ikonę trafia na nasz program, także gdy ten wystartował chwilę wcześniej.
+    #[tokio::test]
+    async fn nasz_program_juz_dziala() {
+        for po_probie in [false, true] {
+            let p = profil();
+            let mut s = rura::serwer(&p.rura, true).unwrap();
+            let klient = tokio::task::spawn_blocking(move || juz_dziala(&p, true, po_probie));
+            s.connect().await.unwrap();
+            assert_eq!(rura::czytaj_linie(&mut BufReader::new(&mut s)).await.unwrap(), Some(Prosba::Kim));
+            rura::pisz_linie(&mut s, &rura::Odpowiedz::Kim { wersja: "1".into() }).await.unwrap();
+            assert!(klient.await.unwrap().unwrap());
+        }
     }
 }

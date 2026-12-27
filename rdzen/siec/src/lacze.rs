@@ -40,9 +40,12 @@ pub enum BladProby {
 }
 
 impl Lacze {
-    /// Droga wprost, którą biblioteka teraz wysyła.
+    /// Droga wprost: ta, którą biblioteka teraz wysyła, a gdy żadna nie jest wybrana, jakakolwiek działająca. Biblioteka
+    /// wybiera jedną na całą osobę, więc po szybkim wznowieniu to połączenie może mieć inną niż wybrana.
     pub fn wprost(&self) -> Option<PathId> {
-        self.p.paths().iter().find(|d| d.is_selected() && d.is_ip()).map(|d| d.id())
+        let drogi = self.p.paths();
+        let d = drogi.iter().find(|d| d.is_selected()).or_else(|| drogi.iter().find(|d| d.is_ip()))?;
+        d.is_ip().then(|| d.id())
     }
 
     pub fn adres_wprost(&self) -> Option<std::net::SocketAddr> {

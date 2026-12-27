@@ -163,6 +163,18 @@ fn zaczep_mowi_kto_pisze_i_dopisuje_zdanie() {
 }
 
 #[test]
+fn zaczep_mowi_skad_jest_rozmowa() {
+    let p = Proba::nowa();
+    let rx = p.przesmyk(|_| Some(Odpowiedz::Dobrze { dopisz: None }));
+    for (wejscie, zrodlo) in [(json!({"session_id": "s", "source": "fork"}), Some("fork")), (json!({"session_id": "s"}), None)] {
+        assert_eq!(p.zaczep("start", &wejscie).0, "", "zaczep milczy");
+        let Some(Prosba::Rozmowa(r)) = rx.recv().unwrap() else { panic!() };
+        assert_eq!(r.zrodlo.as_deref(), zrodlo);
+        rx.recv().unwrap();
+    }
+}
+
+#[test]
 fn narzedzie_potwierdza_odbior_a_odwolane_nie() {
     let p = Proba::nowa();
     let rx = p.przesmyk(|p| match p {

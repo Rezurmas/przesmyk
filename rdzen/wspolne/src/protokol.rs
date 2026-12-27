@@ -21,6 +21,9 @@ pub const MAX_TEKST: usize = 256 * 1024;
 /// Znaki sterujące zajmują w JSON do sześciu bajtów, stąd zapas ponad `MAX_TEKST`.
 pub const MAX_RAMKA: usize = 2 * 1024 * 1024;
 pub const MAX_ZALACZNIKOW: usize = 50;
+/// Tyle numerów mieści jedno wycofanie. Tydzień bez drugiej osoby daje ich najwyżej kilkaset, a każdy zostaje w bazie
+/// odbiorcy na zawsze, więc cała ramka pełna numerów to już nie jest uczciwy list.
+pub const MAX_WYCOFANYCH: usize = 10_000;
 
 /// Po tylu listach z rzędu bez udziału człowieka wymiana staje i pyta.
 pub const DOSC_LISTOW: u32 = 12;
@@ -166,6 +169,7 @@ impl List {
         match &l.tresc {
             Tresc::Pytanie { tekst, .. } | Tresc::Odpowiedz { tekst, .. } if tekst.len() > MAX_TEKST => Err(BladListu::ZaDlugi),
             Tresc::Pytanie { zalaczniki, .. } if zalaczniki.len() > MAX_ZALACZNIKOW => Err(BladListu::ZaDlugi),
+            Tresc::Wycofane { ktore, .. } if ktore.len() > MAX_WYCOFANYCH => Err(BladListu::ZaDlugi),
             _ => Ok(l),
         }
     }
@@ -217,6 +221,14 @@ mod testy {
         assert!(b.len() <= MAX_RAMKA, "{}", b.len());
         assert_eq!(List::odkoduj(&b), Ok(l));
         assert_eq!(List::odkoduj(&pytanie(&"a".repeat(MAX_TEKST + 1)).zakoduj()), Err(BladListu::ZaDlugi));
+    }
+
+    #[test]
+    fn wycofanie_ma_granice() {
+        let l = |ile| List { tresc: Tresc::Wycofane { ktore: vec![Nr([7; 16]); ile], wygasly: true }, ..pytanie("") }.zakoduj();
+        assert!(l(MAX_WYCOFANYCH + 1).len() < MAX_RAMKA, "sama ramka tego nie zatrzyma");
+        assert!(List::odkoduj(&l(MAX_WYCOFANYCH)).is_ok());
+        assert_eq!(List::odkoduj(&l(MAX_WYCOFANYCH + 1)), Err(BladListu::ZaDlugi));
     }
 
     #[test]

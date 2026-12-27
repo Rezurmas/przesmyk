@@ -48,6 +48,7 @@ use crate::{
 /// Tyle połączeń naraz może być przed powitaniem, osobno na każdym punkcie, żeby obcy pod drzwiami nie zamknęli
 /// drogi znajomym. Każde trzyma najwyżej ułamek megabajta.
 const NIEPOWITANYCH: usize = 64;
+/// Tylu obcych naraz trzymamy pod drzwiami przez całe pukanie i spotkanie. Następni odpadają od razu.
 const OBCYCH: usize = 32;
 const ZAMYKANIE: Duration = Duration::from_secs(4);
 
@@ -185,13 +186,13 @@ impl Wezel {
 
     pub fn powitanie(&self, polaczenie: Nr, proba: bool) -> Powitanie {
         let p = self.przekaznik();
-        Powitanie::nasze(&self.tozsamosc, self.uruchomienie, polaczenie, proba, Some(p.url.to_string()), do_wyslania(&p.czasy))
+        Powitanie::nasze(&self.tozsamosc, self.uruchomienie, polaczenie, proba, Some(p.url.to_string()), do_wyslania(&self.lista, &p.czasy))
     }
 
     pub fn powiedz_o_przekazniku(&self) {
         let p = self.przekaznik();
         let kolejny = self.kolejny.fetch_add(1, Relaxed) + 1;
-        let co = Sterowanie::Przekaznik { kolejny, url: p.url.to_string(), czasy: do_wyslania(&p.czasy) };
+        let co = Sterowanie::Przekaznik { kolejny, url: p.url.to_string(), czasy: do_wyslania(&self.lista, &p.czasy) };
         for o in self.wszyscy() {
             o.powiedz(&co);
         }
@@ -302,8 +303,9 @@ impl Wezel {
     }
 }
 
-fn do_wyslania(czasy: &BTreeMap<RelayUrl, u32>) -> Vec<(String, u32)> {
-    let mut c: Vec<_> = czasy.iter().map(|(u, ms)| (u.to_string(), *ms)).collect();
+/// Bez przekaźników, które podał inny znajomy. Łącząc się z nimi, ta osoba pokazałaby swój adres IP komuś, kogo nie zna.
+fn do_wyslania(nasze: &Przekazniki, czasy: &BTreeMap<RelayUrl, u32>) -> Vec<(String, u32)> {
+    let mut c: Vec<_> = czasy.iter().filter(|(u, _)| nasze.zna(u)).map(|(u, ms)| (u.to_string(), *ms)).collect();
     c.sort_by_key(|(_, ms)| *ms);
     c.truncate(32);
     c

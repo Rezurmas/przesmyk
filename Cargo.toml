@@ -6,7 +6,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.1.1"
+version = "0.1.2"
 edition = "2024"
 rust-version = "1.95"
 publish = false
@@ -29,10 +29,10 @@ blake3 = "1.8"
 bytes = "1"
 data-encoding = "2.11"
 ed25519-dalek = "3"
-futures = { version = "0.3", default-features = false, features = ["std"] }
 # Sieć przypięta na sztywno: zmiana wersji to osobna, świadoma decyzja i powtórka prób.
 iroh = { version = "=1.7.0", features = ["unstable-net-report"] }
-iroh-relay = { version = "=1.7.0", features = ["server"] }
+# Serwer przekaźnika (cecha `server`) biorą tylko próby, żeby nie trafiał do wydania.
+iroh-relay = "=1.7.0"
 n0-future = "0.3"
 noq = "=1.7.0"
 noq-proto = "=1.7.0"

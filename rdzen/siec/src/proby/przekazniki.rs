@@ -4,7 +4,7 @@ use iroh::Watcher;
 use wspolne::styki::ZdarzenieSieci;
 
 use super::{lacze::Przekaznik, strona::*};
-use crate::{czasy::Czasy, osoba::Tor};
+use crate::{czasy::Czasy, osoba::Tor, sterowanie::Sterowanie};
 
 const S: fn(u64) -> Duration = Duration::from_secs;
 const MS: fn(u64) -> Duration = Duration::from_millis;
@@ -49,6 +49,109 @@ async fn oboje_przenosza_sie_do_najblizszego_a_potem_od_milczacego() {
     let szukany = bliski.url.to_string();
     let adres = |z: &ZdarzenieSieci| matches!(z, ZdarzenieSieci::Adres { przekaznik: Some(u), .. } if *u == szukany);
     a.zdarzenie(S(1), adres).await.expect("zgłoszony przekaźnik znajomego");
+    tokio::join!(a.siec.zamknij(), b.siec.zamknij());
+}
+
+/// Kto postawi własny przekaźnik i go nam poda, nie może przez nas poznać adresu IP naszych znajomych.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn cudzy_przekaznik_nie_idzie_do_innych_znajomych() {
+    let p = Przekaznik::nowy(MS(1)).await;
+    let (_, a, b) = poznani(std::slice::from_ref(&p.url), (petla(), petla()), Czasy::default()).await;
+    let u_niego = || b.osoba(a.ja).expect("osoba").czasy_do_przekaznikow();
+    az(S(15), "połączenie i pierwszy pomiar", || a.osoba(b.ja).is_some_and(|o| o.polaczona()) && !a.wezel.przekaznik().czasy.is_empty())
+        .await;
+    let cudzy: iroh::RelayUrl = "https://obcy.example.org".parse().expect("adres");
+    let czasy = [(p.url.clone(), 7777), (cudzy.clone(), 1)].into();
+    a.wezel.ustaw_przekaznik(crate::wezel::NaszPrzekaznik { url: p.url.clone(), czasy });
+    a.wezel.powiedz_o_przekazniku();
+    az(S(5), "nowe czasy", || u_niego().get(&p.url) == Some(&7777)).await;
+    assert!(!u_niego().contains_key(&cudzy), "cudzy przekaźnik poszedł dalej");
+    assert_eq!(a.wezel.powitanie(wspolne::Nr::losowy(), false).czasy, [(p.url.to_string(), 7777)], "w powitaniu też go nie ma");
+    tokio::join!(a.siec.zamknij(), b.siec.zamknij());
+}
+
+/// Znajomy z wersją 0.1.1 podaje nam czasy do przekaźników swoich znajomych. Pomiar pokazałby im nasz adres IP.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn przekaznikow_od_znajomego_nie_mierzymy_ale_przez_jego_dom_dzwonimy() {
+    let (nasz, obcy) = (Przekaznik::nowy(MS(1)).await, Przekaznik::nowy(MS(1)).await);
+    let (ta, tb) = dwoje();
+    let a = strona(&ta, petla(), std::slice::from_ref(&nasz.url), Czasy::default()).await;
+    a.siec.osoby(vec![znajomy(&tb, None)]).await;
+    let on = a.osoba(tb.klucz()).expect("osoba");
+    let zmierzone = || !a.wezel.przekaznik().czasy.is_empty();
+    az(S(10), "pierwszy pomiar", zmierzone).await;
+    on.udawaj_przekazniki(None, [(nasz.url.clone(), 5), (obcy.url.clone(), 1)].into());
+    a.wezel.ustaw_przekaznik(crate::wezel::NaszPrzekaznik { url: nasz.url.clone(), czasy: Default::default() });
+    a.wezel.zmierz.notify_one();
+    az(S(10), "drugi pomiar", zmierzone).await;
+    assert_eq!(obcy.ile(), 0, "połączyliśmy się z przekaźnikiem, który podał znajomy");
+    assert!(a.wezel.przekaznik().czasy.into_keys().eq([nasz.url.clone()]));
+
+    // Dom tej osoby to co innego. Tylko tam da się do niej dodzwonić, choć na naszej liście go nie ma.
+    let b = strona(&tb, petla(), std::slice::from_ref(&obcy.url), Czasy::default()).await;
+    b.siec.osoby(vec![znajomy(&ta, None)]).await;
+    on.udawaj_przekazniki(Some(obcy.url.clone()), Default::default());
+    a.siec.obudz();
+    az(S(20), "połączenie przez jego przekaźnik", || a.wprost(b.ja) && a.ma_zapas(b.ja)).await;
+    assert!(a.list(b.ja, "do osoby z własnym przekaźnikiem").await);
+    tokio::join!(a.siec.zamknij(), b.siec.zamknij());
+}
+
+/// Dwie strony przy pierwszym przekaźniku i ktoś, kto w imieniu B mówi stronie A, który z nich jest mu bliższy.
+async fn zachwalane(czasy: Czasy) -> ([Przekaznik; 2], Strona, Strona, impl Fn(u64, usize)) {
+    let p = [Przekaznik::nowy(MS(1)).await, Przekaznik::nowy(MS(5)).await];
+    let urle = [p[0].url.clone(), p[1].url.clone()];
+    let (_, a, b) = poznani(&urle, (petla(), petla()), czasy).await;
+    az(S(20), "połączenie i pomiar", || a.wprost(b.ja) && b.wprost(a.ja) && a.wezel.przekaznik().czasy.len() == 2).await;
+    assert_eq!(a.wezel.przekaznik().url, urle[0]);
+    let on = b.osoba(a.ja).expect("osoba");
+    let chwal = move |i, ktory| {
+        let czasy = (0..2).map(|k| (urle[k].to_string(), if k == ktory { 0 } else { 10_000 })).collect();
+        on.powiedz(&Sterowanie::Przekaznik { kolejny: u64::MAX / 4 + i, url: urle[0].to_string(), czasy });
+    };
+    (p, a, b, chwal)
+}
+
+/// Każde przenosiny to nowy przekaźnik dla wszystkich znajomych, więc jeden z nich nie może nimi rządzić.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn znajomy_nie_przerzuca_nas_miedzy_przekaznikami() {
+    let czasy = Czasy { dom_co: S(3600), przekazniki_co: S(2), przekaznik_granica: S(1), ..Czasy::default() };
+    let (p, a, b, chwal) = zachwalane(czasy).await;
+    for i in 1..=60 {
+        chwal(i, i as usize % 2);
+        tokio::time::sleep(MS(50)).await;
+    }
+    assert_eq!(a.wezel.zmiany.przekaznik.load(Relaxed), 1, "tyle razy zmieniliśmy dom");
+    assert_eq!(a.wezel.przekaznik().url, p[1].url);
+    p[1].tnij(true);
+    az(S(20), "od milczącego uciekamy bez czekania", || a.wezel.przekaznik().url == p[0].url).await;
+    tokio::join!(a.siec.zamknij(), b.siec.zamknij());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn odlozone_przenosiny_w_koncu_dochodza_do_skutku() {
+    let (p, a, b, chwal) = zachwalane(Czasy { dom_co: S(3), ..Czasy::default() }).await;
+    chwal(1, 1);
+    az(S(2), "pierwsze przenosiny od razu", || a.wezel.przekaznik().url == p[1].url).await;
+    chwal(2, 0);
+    tokio::time::sleep(S(1)).await;
+    assert_eq!(a.wezel.przekaznik().url, p[1].url, "drugie za szybko");
+    az(S(14), "drugie po przerwie", || a.wezel.przekaznik().url == p[0].url).await;
+    tokio::join!(a.siec.zamknij(), b.siec.zamknij());
+}
+
+/// Żywa droga wprost nie może ukryć tego, że nowe osoby już do nas nie dojdą.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn martwy_przekaznik_jest_zmieniany_od_razu_mimo_drogi_wprost() {
+    let (bliski, dalszy) = (Przekaznik::nowy(MS(1)).await, Przekaznik::nowy(MS(60)).await);
+    let (_, a, b) = poznani(&[bliski.url.clone(), dalszy.url.clone()], (petla(), petla()), Czasy::default()).await;
+    let oboje_przy = |url: &iroh::RelayUrl| [&a, &b].iter().all(|x| domy(x) == [url.clone(), url.clone()]);
+    az(S(20), "droga wprost i dom przy bliskim", || a.wprost(b.ja) && b.wprost(a.ja) && oboje_przy(&bliski.url)).await;
+    az(S(20), "oba zmierzone", || [&a, &b].iter().all(|x| x.wezel.przekaznik().czasy.len() == 2)).await;
+    bliski.tnij(true);
+    let ile = az(S(35), "oboje przy drugim", || oboje_przy(&dalszy.url)).await;
+    println!("nowy przekaźnik po {ile:?}");
+    assert!(a.wprost(b.ja) && b.wprost(a.ja), "próba dotyczy żywej drogi wprost");
     tokio::join!(a.siec.zamknij(), b.siec.zamknij());
 }
 

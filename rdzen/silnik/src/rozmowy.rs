@@ -24,7 +24,7 @@ const CIERPLIWOSC_MS: i64 = MINUTA_MS;
 
 impl Kontekst<'_> {
     /// Wszystko, co ta rozmowa ma do przeczytania.
-    fn czeka_na(&self, sesja: &str) -> Result<Vec<Pytanie>> {
+    pub fn czeka_na(&self, sesja: &str) -> Result<Vec<Pytanie>> {
         let mut w = vec![];
         for p in self.w.otwarte_rozmowy(sesja)? {
             if self.nieprzeczytane(&p)? {
@@ -69,7 +69,6 @@ impl Kontekst<'_> {
                 tekst: p.odpowiedz.clone().unwrap_or_default(),
                 pod: Some("Rozmowa, która o to pytała, jest zamknięta.".into()),
                 dane: Some(ZAMKNIETA.into()),
-                ..Default::default()
             };
             self.nowa_sprawa(TypSprawy::Odpowiedz, p.osoba, p.nr, t)?;
         }
@@ -119,11 +118,26 @@ impl Watek {
         let teraz = (self.konfig.zegar)();
         if r.zdarzenie == ZdarzenieRozmowy::Koniec {
             self.zamknieta_rozmowa(&r.sesja);
+            // Skończyła się rozmowa, o której nikt nam nie mówił, więc poprzednia nie była tu ostatnia
+            if let Some(p) = &r.proces
+                && self.pam.skonczone.get(p) != Some(&r.sesja)
+            {
+                self.pam.skonczone.remove(p);
+            }
             return self.wykonaj(Skutek::OdpowiedzZaczepu(odp, None));
         }
+        // Gałąź ma nowy numer i całą treść rozmowy, z której wyrosła. Tamtą poznajemy po procesie, także gdy jej koniec
+        // przyszedł przed początkiem gałęzi. A gdy jej nie znamy, przyjmujemy, że były w niej cudze słowa
+        let galaz = r.zdarzenie == ZdarzenieRozmowy::Start && r.zrodlo.as_deref() == Some("fork");
+        let tego = |(s, z): &(&String, &Zywa)| r.proces.is_some() && z.proces == r.proces && **s != r.sesja;
+        let mut rodzice: Vec<_> = self.pam.rozmowy.iter().filter(tego).map(|(s, _)| s.clone()).collect();
         // Po /clear i /resume ten sam proces prowadzi już inną rozmowę, a poprzedniej nie ma
         if let Some(p) = &r.proces {
             self.zamkniete_rozmowy(p, Some(&r.sesja));
+            let ostatnia = self.pam.skonczone.remove(p);
+            if rodzice.is_empty() {
+                rodzice.extend(ostatnia.filter(|s| *s != r.sesja));
+            }
         }
         let nowa = !self.pam.otwarta(&r.sesja);
         let z = self.pam.rozmowy.entry(r.sesja.clone()).or_insert_with(|| Zywa {
@@ -151,6 +165,15 @@ impl Watek {
         let dzwonione = z.dzwonione;
         let s = &r.sesja;
         let czeka = self.transakcja(|k| {
+            if galaz {
+                let mut cudze = rodzice.is_empty();
+                for r in &rodzice {
+                    cudze |= k.w.czyta_cudze(r)?;
+                }
+                if cudze {
+                    k.w.oznacz_cudze(s, k.teraz)?;
+                }
+            }
             if nowa {
                 k.rozmowa_wrocila(s)?;
             }
@@ -171,17 +194,23 @@ impl Watek {
         }
     }
 
-    /// Zapomina rozmowy, które prowadził ten proces, oprócz podanej.
+    /// Zapomina rozmowy, które prowadził ten proces, oprócz podanej. Bez niej zapomina cały proces, bo już go nie ma.
     pub(crate) fn zamkniete_rozmowy(&mut self, proces: &str, oprocz: Option<&str>) {
         let tego = |(s, z): &(&String, &Zywa)| z.proces.as_deref() == Some(proces) && Some(s.as_str()) != oprocz;
         let stare: Vec<_> = self.pam.rozmowy.iter().filter(tego).map(|(s, _)| s.clone()).collect();
         for s in stare {
             self.zamknieta_rozmowa(&s);
         }
+        if oprocz.is_none() {
+            self.pam.skonczone.remove(proces);
+        }
     }
 
     pub(crate) fn zamknieta_rozmowa(&mut self, sesja: &str) {
-        if self.pam.rozmowy.remove(sesja).is_some() {
+        if let Some(z) = self.pam.rozmowy.remove(sesja) {
+            if let Some(p) = z.proces {
+                self.pam.skonczone.insert(p, sesja.to_owned());
+            }
             self.transakcja(|k| k.rozmowa_zamknieta(sesja));
         }
     }

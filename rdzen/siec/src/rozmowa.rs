@@ -100,6 +100,12 @@ impl Osoba {
         let Ok(_miejsce) = self.miejsca.acquire().await else { return };
         let Ok(Ok(tresc)) = timeout(ODBIOR_LISTU, ramka::odbierz(r, MAX_RAMKA)).await else { return };
         self.ruch();
+        // Nadawca, który się nie doczekał, zamyka strumień i wysyła list od nowa. Porzucony zabrałby miejsce temu nowemu.
+        tokio::select! {
+            biased;
+            _ = self.miejsce_na_list() => {}
+            _ = s.stopped() => return,
+        }
         let _ = (s.set_priority(PRIORYTET_LISTU), s.set_incremental(false));
         match self.wezel.odbiorca.list(self.klucz, tresc).await {
             Some(odpowiedz) => {

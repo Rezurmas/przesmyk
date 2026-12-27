@@ -27,6 +27,15 @@ function problem(tekst, gdzie = 'pliki', klucz = tekst) {
   problemy.get(klucz).gdzie.add(gdzie);
 }
 
+// Program ma swoje kopie dwóch plików strony. Różnią się tylko czterema wierszami shadera, bo pod oknem programu leży prawdziwy pulpit.
+async function kopie() {
+  const ui = path.join(FOLDER, '..', 'program', 'ui'); if (!existsSync(ui)) return;
+  for (const [plik, ma] of [['ikona.js', 0], ['ruch.js', 4]]) {
+    const [a, b] = await Promise.all([FOLDER, ui].map(async (f) => (await readFile(path.join(f, plik), 'utf8')).split(/\r?\n/)));
+    const inne = a.filter((w, i) => w !== b[i]).length; if (inne !== ma || a.length !== b.length) problem(`Plik ${plik} rozjechał się z program/ui/${plik}: różnych wierszy ${inne}, a powinno być ${ma}`);
+  }
+}
+
 // ---------- pliki i odwołania między nimi ----------
 async function spis() {
   const wpisy = await readdir(FOLDER, { recursive: true, withFileTypes: true });
@@ -339,7 +348,7 @@ async function sprawdz() {
   if (typeof WebSocket === 'undefined') throw new Error('Potrzebny jest Node 22 albo nowszy.');
   if (!existsSync(path.join(FOLDER, 'index.html'))) throw new Error(`W folderze ${FOLDER} nie ma pliku index.html.`);
   const program = znajdzPrzegladarke(); if (!program) throw new Error('Nie znalazłem Edge ani Chrome. Podaj ścieżkę do przeglądarki w zmiennej PRZEGLADARKA.');
-  const start = Date.now(), lista = await spis(), uzyte = await odwolania(lista);
+  const start = Date.now(), lista = await spis(), uzyte = await odwolania(lista); await kopie();
   serwer = await uruchomSerwer(lista); const naraz = Math.max(1, Math.min(4, Math.floor(os.freemem() / 6e8))); // zwykle dwie, trzy przeglądarki, żeby nie zatkać pamięci
   console.log(`Sprawdzam stronę, ekranów naraz: ${naraz}.`);
   const EKR = [

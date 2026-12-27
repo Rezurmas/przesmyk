@@ -6,7 +6,7 @@ use bytes::Bytes;
 use tokio::sync::oneshot;
 use wspolne::{
     Klucz, Nr,
-    okno::{Karta, Kierunek, Klopot, Ruch, Wynik},
+    okno::{Karta, Kierunek, Klopot, Ruch},
     protokol::{DecyzjaPaczki, Odbior, Paczka},
     rura::Odpowiedz,
     styki::{Predkosc, Zadanie},
@@ -49,7 +49,6 @@ pub enum Skutek {
     System(DoSystemu),
     Klopot(Klopot),
     Budzik(Duration, Budzik),
-    Wynik(oneshot::Sender<Wynik>, Wynik),
 }
 
 #[derive(Clone, Debug, PartialEq)]

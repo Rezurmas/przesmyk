@@ -2,13 +2,18 @@
 
 mod dzwonek;
 mod filtr;
+mod hasla;
 mod lustro;
 mod ograniczony;
 #[cfg(test)]
 mod testy;
 mod wtyczka;
 
-use std::{path::PathBuf, sync::Arc};
+use std::{
+    path::{Path, PathBuf},
+    sync::Arc,
+    time::SystemTime,
+};
 
 use async_trait::async_trait;
 use tokio::sync::Mutex;
@@ -35,12 +40,31 @@ struct Calosc {
     k: Arc<KonfigKlod>,
     /// Lustro zmienia się tylko wtedy, gdy nikt go nie czyta. Przerwane kopiowanie trzyma je do swojego końca.
     lustro: Arc<Mutex<()>>,
+    /// Program, którego wersja już wystarczyła: ścieżka, chwila zmiany i rozmiar. Po aktualizacji sprawdzamy od nowa.
+    sprawdzony: Mutex<Option<(PathBuf, SystemTime, u64)>>,
+}
+
+impl Calosc {
+    async fn sprawdz_wersje(&self, claude: &Path) -> Result<(), BladKlod> {
+        let ten = std::fs::metadata(claude).and_then(|m| Ok((claude.to_owned(), m.modified()?, m.len()))).ok();
+        let mut sprawdzony = self.sprawdzony.lock().await;
+        if ten.is_none() || *sprawdzony != ten {
+            ograniczony::sprawdz_wersje(claude, &self.k.zmienne, ograniczony::NA_WERSJE).await?;
+            *sprawdzony = ten;
+        }
+        Ok(())
+    }
 }
 
 pub fn uruchom(k: KonfigKlod) -> Arc<dyn Klod> {
     wtyczka::odswiez(&k);
-    Arc::new(Calosc { k: Arc::new(k), lustro: Default::default() })
+    let lustro = k.lustro.clone();
+    // Bywa w nim dwadzieścia tysięcy plików, a program ma ruszyć od razu
+    std::thread::spawn(move || usun_stare_lustro(&lustro));
+    Arc::new(Calosc { k: Arc::new(k), lustro: Default::default(), sprawdzony: Default::default() })
 }
+
+pub use lustro::usun_stare as usun_stare_lustro;
 
 fn inny(co: &str, e: impl std::fmt::Display) -> BladKlod {
     tracing::warn!(blad = %e, "{co}");
@@ -55,6 +79,7 @@ impl Klod for Calosc {
 
     async fn odpowiedz(&self, z: Zadanie) -> Result<String, BladKlod> {
         let claude = wtyczka::claude(&self.k).ok_or(BladKlod::Brak)?;
+        self.sprawdz_wersje(&claude).await?;
         let straz = self.lustro.clone().lock_owned().await;
         let cel = self.k.lustro.join(z.osoba.to_string());
         let (korzen, gdzie, folder, pliki) = (self.k.lustro.clone(), cel.clone(), z.folder.clone(), z.zalaczniki.clone());
@@ -78,7 +103,7 @@ impl Klod for Calosc {
     }
 
     fn podejrzane(&self, tekst: &str) -> bool {
-        filtr::podejrzane(tekst)
+        hasla::podejrzane(tekst)
     }
 
     async fn wtyczka(&self) -> Wtyczka {

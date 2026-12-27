@@ -5,7 +5,7 @@ use baza::{Osoba, Pytanie, StanPaczki, StanPytania, Wychodzacy, WynikPytania};
 use wspolne::{
     Nr,
     okno::{Kierunek, TypSprawy},
-    protokol::{Autor, DOSC_LISTOW, Odmowa, Tresc, Zalacznik},
+    protokol::{Autor, DOSC_LISTOW, Odmowa, Tresc, UOdbiorcy, Zalacznik},
 };
 
 use crate::{
@@ -23,6 +23,30 @@ pub enum Odeslanie {
 
 impl Kontekst<'_> {
     // ------------------------------------------------------------ nasze pytanie
+
+    /// Zapisuje nasze pytanie. Czeka, aż dołączymy sprawę i pliki, a wypuszcza je `sprobuj_wypuscic`.
+    pub fn nowe_nasze(&mut self, osoba: i64, tekst: String, sesja: Option<String>) -> Result<(i64, Nr)> {
+        let nr = Nr::losowy();
+        let id = self.w.dodaj_pytanie(&Pytanie {
+            id: 0,
+            nr,
+            osoba,
+            kierunek: Kierunek::Do,
+            kolejny: 0,
+            kiedy: self.teraz,
+            tekst,
+            zalaczniki: vec![],
+            stan: StanPytania::Wstrzymane,
+            sesja,
+            folder: None,
+            zgoda: 0,
+            wynik: None,
+            odpowiedz: None,
+            postep: None,
+            zmiana: self.teraz,
+        })?;
+        Ok((id, nr))
+    }
 
     /// Nasze pytanie, na które wciąż czekamy, i to tylko od tej osoby, którą pytaliśmy.
     pub fn nasze_otwarte(&self, osoba: i64, nr: &Nr) -> Result<Option<Pytanie>> {
@@ -69,7 +93,7 @@ impl Kontekst<'_> {
             let t = TrescSprawy { tekst: p.odpowiedz.clone().unwrap_or_default(), ..Default::default() };
             self.nowa_sprawa(TypSprawy::Odpowiedz, p.osoba, p.nr, t)?;
             if let Some((id, _)) = narzedzie {
-                self.powiedz(id, teksty::odpowiedz_czeka_na_zgode(&p.nr));
+                self.powiedz(id, teksty::odpowiedz_czeka_na_zgode(&p.nr))?;
             }
         } else if let Some((id, sesja)) = narzedzie {
             self.oddaj_listy(id, &sesja, std::slice::from_ref(&p), 0)?;
@@ -103,10 +127,13 @@ impl Kontekst<'_> {
         // Druga odpowiedź, odpowiedź na cudze albo wycofane pytanie: potwierdzona, ale bez skutku
         let Some(p) = self.nasze_otwarte(o.id, na)? else { return Ok(()) };
         self.w.usun_wychodzacy(na)?;
-        self.w.policz_list(o.id, czlowiek, None)?;
+        // Słowo drugiej strony, że pisał człowiek, nie zeruje licznika. Zeruje go tylko właściciel tego komputera.
+        if !czlowiek {
+            self.w.policz_list(o.id, false, None)?;
+        }
         self.zakoncz_nasze(&p, WynikPytania::Odpowiedz, Some(&tekst))?;
         let sprawa = self.w.sprawa_o(TypSprawy::Odpowiedz, o.id, na)?.map(|s| s.id);
-        let karta = self.karta_odpowiedzi(&p, o, &tekst, autor, sprawa);
+        let karta = self.karta_odpowiedzi(o, &tekst, autor, sprawa);
         self.zrob(Skutek::Przelot { osoba: o.id, kierunek: Kierunek::Od, karta, przeciecie, sprawa });
         Ok(())
     }
@@ -123,7 +150,6 @@ impl Kontekst<'_> {
             tekst,
             pod: Some("Nie doszło przez 7 dni.".into()),
             dane: Some(serde_json::to_string(&l.tresc)?),
-            ..Default::default()
         };
         let id = self.nowa_sprawa(TypSprawy::Wygasl, l.osoba, nr, t)?;
         self.zrob(Skutek::Sprawa(id));
@@ -143,7 +169,7 @@ impl Kontekst<'_> {
         self.w.oddaj_rozmowie(p.id, None)?;
         let id = self.sprawa_pytania(p, Some(pod))?;
         self.zrob(Skutek::Sprawa(id));
-        Ok(())
+        self.postep(p, UOdbiorcy::CzekaNaZgode)
     }
 
     /// Wysyła odpowiedź na cudze pytanie. Trzynasty list z rzędu bez człowieka zostaje i pyta.
@@ -162,21 +188,17 @@ impl Kontekst<'_> {
     pub fn odloz_odpowiedz(&mut self, p: &Pytanie, tresc: &Tresc, typ: TypSprawy, pod: &str) -> Result<()> {
         let Tresc::Odpowiedz { tekst, .. } = tresc else { return Ok(()) };
         self.w.stan_pytania(p.id, StanPytania::Odpowiedz, self.teraz)?;
-        let t = TrescSprawy {
-            tekst: tekst.clone(),
-            pod: Some(pod.to_owned()),
-            dane: Some(serde_json::to_string(tresc)?),
-            ..Default::default()
-        };
+        let t = TrescSprawy { tekst: tekst.clone(), pod: Some(pod.to_owned()), dane: Some(serde_json::to_string(tresc)?) };
         let id = self.nowa_sprawa(typ, p.osoba, p.nr, t)?;
         self.zrob(Skutek::Sprawa(id));
-        Ok(())
+        self.postep(p, UOdbiorcy::CzekaNaZgode)
     }
 
     pub fn wyslij_odpowiedz(&mut self, p: &Pytanie, tresc: &Tresc) -> Result<()> {
         let Tresc::Odpowiedz { tekst, czlowiek, .. } = tresc else { return Ok(()) };
         self.wyslij(p.osoba, Nr::losowy(), tresc)?;
         self.w.policz_list(p.osoba, *czlowiek, Some(self.teraz))?;
+        self.w.usun_postep(p.osoba, &p.nr)?;
         self.w.zakoncz_pytanie(p.id, StanPytania::Koniec, WynikPytania::Odpowiedz, Some(tekst), self.teraz)?;
         Ok(())
     }
@@ -190,7 +212,7 @@ impl Kontekst<'_> {
         };
         self.zapomnij_cudze(p, wynik)?;
         for nr in self.zamknij_paczki(&p.nr, Kierunek::Od, StanPaczki::Odrzucona)? {
-            self.wyslij(p.osoba, Nr::losowy(), &Tresc::DecyzjaPaczki { paczka: nr, decyzja: wspolne::protokol::DecyzjaPaczki::Odrzucona })?;
+            self.zdecyduj(p.osoba, nr, wspolne::protokol::DecyzjaPaczki::Odrzucona)?;
         }
         self.wyslij(p.osoba, Nr::losowy(), &Tresc::Odmowa { na: p.nr, powod })?;
         let o = self.osoba(p.osoba)?;
@@ -199,6 +221,7 @@ impl Kontekst<'_> {
 
     /// Kończy cudze pytanie po naszej stronie i zatrzymuje Claude'a, jeżeli właśnie nad nim pracuje.
     pub fn zapomnij_cudze(&mut self, p: &Pytanie, wynik: WynikPytania) -> Result<()> {
+        self.w.usun_postep(p.osoba, &p.nr)?;
         self.w.zakoncz_pytanie(p.id, StanPytania::Koniec, wynik, None, self.teraz)?;
         if matches!(p.stan, StanPytania::Zalaczniki | StanPytania::Czlowiek | StanPytania::Rozmowa | StanPytania::Kolejka) {
             self.w.wyczysc_tresc(p.id)?;

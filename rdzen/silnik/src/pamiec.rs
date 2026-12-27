@@ -17,6 +17,8 @@ use wspolne::{
 #[derive(Default)]
 pub struct Pamiec {
     pub rozmowy: HashMap<String, Zywa>,
+    /// Proces Claude Code i rozmowa, która skończyła się w nim ostatnio, dopóki nie zacznie się w nim następna.
+    pub skonczone: HashMap<String, String>,
     pub lacza: HashMap<Klucz, StanLacza>,
     pub internet: bool,
     /// Co zamyka drogę wprost. Pod `None` jest to, co przeszkadza po naszej stronie.
@@ -67,7 +69,6 @@ pub struct Czekajace {
 pub struct Przebieg {
     pub id: u64,
     pub pytanie: i64,
-    pub nr: Nr,
     pub osoba: i64,
     pub przerwij: AbortHandle,
 }
@@ -109,13 +110,11 @@ impl Drop for Doglad {
 /// Osoba, którą właśnie poznajemy.
 pub struct Spotkany {
     pub id: u64,
-    /// Trzyma kanał ze zdarzeniami, więc porzucenie przerywa spotkanie.
     /// Trzymane tylko po to, żeby porzucenie spotkania przerwało też jego doglądanie.
     #[allow(dead_code)]
     pub doglad: Doglad,
     pub cel: Option<Cel>,
     pub decyzje: mpsc::Sender<DecyzjaSpotkania>,
-    pub klucz: Option<Klucz>,
     /// Numer kontaktu, gdy oboje już potwierdzili.
     pub osoba: Option<i64>,
     pub laczenie: Laczenie,
@@ -139,7 +138,7 @@ pub struct NaEkranie {
     pub karta: Karta,
     /// Sprawa, o której mówi karta. Gdy zniknie, karta też.
     pub sprawa: Option<i64>,
-    /// Pytanie, na które właśnie odpowiada ograniczony Claude. Karta znika razem z końcem jego pracy.
+    /// Pytanie dla ograniczonego Claude'a, na które ta karta ma „Zatrzymaj”. Znika razem z końcem jego pracy.
     pub pytanie: Option<Nr>,
     pub trzymana: bool,
 }

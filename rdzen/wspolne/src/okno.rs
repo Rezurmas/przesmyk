@@ -450,7 +450,7 @@ pub enum Tempo {
     Mrugniecie,
 }
 
-#[derive(Serialize, Clone, Debug, PartialEq)]
+#[derive(Serialize, Clone, Debug, Default, PartialEq)]
 pub struct Karta {
     /// Kod drugiej osoby, czyli jej wycinanka i kolory.
     pub kod: String,
@@ -475,6 +475,46 @@ pub struct Karta {
 pub struct PrzyciskKarty {
     pub napis: String,
     pub polecenie: ZKarty,
+}
+
+/// Najdłuższa nazwa z [`nazwa_pliku`]. Mniej niż 120 z wersji 0.1.1, po tym poznajemy nazwy przycięte po staremu.
+pub const NAZWA_NA_KARCIE: usize = 60;
+
+/// Cudza nazwa pliku tak, jak widzi ją człowiek na karcie: jeden człon ścieżki, z którym Windows sobie poradzi.
+/// Długa traci środek, bo końcówka mówi, co to za plik. Mieści się w niej też „ i 5 innych”.
+/// Silnik pokazuje nią zapowiedź, a moduł plików sprawdza nią spis, więc obie strony muszą liczyć tak samo.
+pub fn nazwa_pliku(wpis: &str) -> String {
+    const TYL: usize = 30;
+    let cala = bez_pulapek(wpis, usize::MAX);
+    let z: Vec<char> = cala.chars().collect();
+    if z.len() <= NAZWA_NA_KARCIE {
+        return cala;
+    }
+    z[..NAZWA_NA_KARCIE - TYL - 1].iter().chain(&['…']).chain(&z[z.len() - TYL..]).collect()
+}
+
+/// Tak przycinała nazwy wersja 0.1.1. Potrzebne tylko zgodom, które zapisała w bazie.
+pub fn nazwa_0_1_1(wpis: &str) -> String {
+    bez_pulapek(wpis, 120)
+}
+
+fn bez_pulapek(wpis: &str, znakow: usize) -> String {
+    let niewidoczny = |c: &char| matches!(c, '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}');
+    let t: String = wpis
+        .chars()
+        .filter(|c| !c.is_control() && !niewidoczny(c))
+        .map(|c| if matches!(c, '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*') { '_' } else { c })
+        .take(znakow)
+        .collect();
+    let t = t.trim().trim_end_matches(['.', ' ']);
+    let rdzen = t.split('.').next().unwrap_or_default().trim_end().to_ascii_uppercase();
+    let zastrzezona = matches!(&*rdzen, "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$")
+        || (rdzen.starts_with("COM") || rdzen.starts_with("LPT")) && rdzen.chars().count() == 4;
+    match t {
+        "" => "bez nazwy".to_owned(),
+        t if zastrzezona => format!("_{t}"),
+        t => t.to_owned(),
+    }
 }
 
 #[cfg(test)]

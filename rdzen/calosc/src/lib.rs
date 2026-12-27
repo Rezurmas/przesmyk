@@ -85,7 +85,6 @@ pub async fn uruchom(u: Ustawienia) -> Result<(Calosc, Wyjscia)> {
         katalog: u.katalog,
         tylko_petla: p.tylko_petla,
         przyjmuj_nowych: nowi,
-        ostatni_przekaznik: None,
     };
     let (siec, z_sieci) = siec::uruchom(k, Arc::new(DoSilnika { silnik: silnik.clone(), pliki: pliki.clone() })).await?;
     if port != Some(siec.port()) {

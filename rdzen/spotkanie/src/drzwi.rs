@@ -12,7 +12,7 @@ use std::{
 use iroh::{EndpointAddr, EndpointId, TransportAddr, endpoint::Connection};
 use tokio::{
     runtime::Handle,
-    sync::{Notify, Semaphore, mpsc, oneshot},
+    sync::{Notify, mpsc, oneshot},
     task::JoinHandle,
     time::{Instant, sleep, sleep_until, timeout},
 };
@@ -36,8 +36,6 @@ use crate::{
     wizytowka::{self, Wizytowka},
 };
 
-/// Tylu obcych naraz trzymamy pod drzwiami. Następni odpadają od razu.
-const OBCYCH: usize = 32;
 /// Tyle kart może czekać, aż silnik je odbierze.
 const PUKAN: usize = 16;
 const SZUKANIE: Duration = Duration::from_secs(10);
@@ -51,7 +49,6 @@ pub struct Drzwi {
     rt: Handle,
     do_silnika: mpsc::Sender<Spotkanie>,
     stan: Mutex<Stan>,
-    obcy: Semaphore,
     oglos: Arc<Notify>,
     ogloszenie: JoinHandle<()>,
 }
@@ -134,7 +131,6 @@ impl Drzwi {
             rt: Handle::current(),
             do_silnika,
             stan: Mutex::new(stan),
-            obcy: Semaphore::new(OBCYCH),
             oglos,
             ogloszenie,
         };
@@ -150,8 +146,7 @@ impl Drzwi {
     }
 
     /// Inny przekaźnik znaczy zwykle nową sieć albo koniec uśpienia, więc wizytówkę wystawiamy od razu.
-    /// Samego adresu na niej nie ma.
-    pub fn moj_przekaznik(&self, _url: iroh::RelayUrl) {
+    pub fn oglos_od_nowa(&self) {
         self.oglos.notify_one();
     }
 
@@ -290,9 +285,8 @@ impl Drzwi {
 
     // ------------------------------------------------------------ pukają do nas
 
-    /// Przyszło połączenie z ALPN „drzwi”. Wraca dopiero, gdy spotkanie się skończy.
+    /// Przyszło połączenie z ALPN „drzwi”. Wraca dopiero, gdy spotkanie się skończy. Ilu obcych naraz, pilnuje wołający.
     pub async fn obsluz(self: &Arc<Self>, p: Connection) {
-        let Ok(_miejsce) = self.obcy.try_acquire() else { return p.close(0u32.into(), b"") };
         let start = Instant::now();
         let Ok(Some(tor)) = timeout(KROK, self.przeczytaj_pukanie(&p)).await else { return p.close(0u32.into(), b"") };
         let tor = match self.karta(tor, start).await {

@@ -50,7 +50,6 @@ pub fn odpowiedz_na(pytanie: &str) -> String {
 /// Liczniki wspólne dla wszystkich rozmów.
 #[derive(Default)]
 pub struct Licznik {
-    pub odpowiedzi: AtomicU64,
     /// Program zginął, zanim zapisał pytanie, więc rozmowa zadała je jeszcze raz.
     pub jeszcze_raz: AtomicU64,
     /// Program zginął, zanim dowiedział się, że Claude odpowiedź przeczytał, więc pokazał ją drugi raz.
@@ -91,6 +90,7 @@ impl Rozmowca {
             folder: "C:/projekt".into(),
             skrzynka: None,
             czlowiek: zdarzenie == ZdarzenieRozmowy::Wiadomosc,
+            zrodlo: None,
         };
         self.wywolaj(&Prosba::Rozmowa(r)).is_some()
     }
@@ -171,17 +171,14 @@ impl Rozmowca {
             let moja = numer.and_then(|i| self.odpowiedzi.get_mut(i));
             let (oczekiwana, przyszla) = moja.unwrap_or_else(|| panic!("{}: list z innej rozmowy: {}", self.sesja, skrot(tekst)));
             assert!(tekst == oczekiwana.as_str(), "{}: zmieniona odpowiedź: {}", self.sesja, skrot(tekst));
-            match przyszla.replace(przed) {
-                None => self.licznik.odpowiedzi.fetch_add(1, SeqCst),
-                Some(kiedy) => {
-                    assert!(
-                        kiedy != self.smierci.load(SeqCst),
-                        "{}: ta sama odpowiedź drugi raz, a program w tym czasie nie zginął",
-                        self.sesja
-                    );
-                    self.licznik.drugi_raz.fetch_add(1, SeqCst)
-                }
-            };
+            if let Some(kiedy) = przyszla.replace(przed) {
+                assert!(
+                    kiedy != self.smierci.load(SeqCst),
+                    "{}: ta sama odpowiedź drugi raz, a program w tym czasie nie zginął",
+                    self.sesja
+                );
+                self.licznik.drugi_raz.fetch_add(1, SeqCst);
+            }
         }
     }
 }

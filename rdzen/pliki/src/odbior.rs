@@ -29,6 +29,7 @@ use tokio::{
 use tokio_util::sync::CancellationToken;
 use wspolne::{
     Klucz, Nr,
+    okno::{NAZWA_NA_KARCIE, nazwa_0_1_1, nazwa_pliku},
     protokol::Paczka,
     styki::{BladPlikow, Strumien, ZdarzeniePlikow},
 };
@@ -39,12 +40,16 @@ use crate::{
     koniec,
     mapa::{Mapa, Suma, zapisz_trwale},
     miejsce::{Rezerwacja, na_dysku},
+    nazwy,
     postep::Miernik,
     protokol::{Kawalek, MAX_BRAKOW, Naglowek, OdNadawcy, OdOdbiorcy, ZAPISANY, ZLA_SUMA, dokladnie},
     spis::{Czesc, Spis, Uklad, rozpakuj},
     windows::{Czuwanie, doslowna, ukryj},
     zamek,
 };
+
+/// Karta nie mówi, ile jest folderów. Tyle może ich być ponad liczbę plików, w uczciwych paczkach prawie zawsze jest ich mniej niż plików.
+const WOLNYCH_FOLDEROW: u64 = 50_000;
 
 /// Tyle razy całość może się nie zgodzić z sumami po ponownym przysłaniu, zanim uznamy dysk za zepsuty.
 const RUND: u32 = 3;
@@ -157,6 +162,21 @@ fn szacunek(p: &Paczka) -> u64 {
     p.bajty.saturating_add(p.plikow.saturating_mul(5120)).saturating_add(1 << 20)
 }
 
+/// Człowiek zgodził się na to, co było na karcie: nazwę, liczbę plików i rozmiar. Nic innego nie może trafić na dysk.
+fn zgodny(spis: &Spis, zgoda: &Paczka) -> bool {
+    let wierzch: Vec<_> = spis.wierzch().collect();
+    let Some(pierwsza) = wierzch.first() else { return false };
+    let nazwa = nazwy::paczki(&spis.wpisy[*pierwsza].nazwa, wierzch.len());
+    let foldery = spis.wpisy.len() as u64 - spis.plikow();
+    // Dłuższa nazwa jest tylko w zgodzie zapisanej przez wersję 0.1.1. Krótszej po staremu nie wolno sprawdzać, bo tamta gubi końcówkę.
+    let przytnij = if zgoda.nazwa.chars().count() > NAZWA_NA_KARCIE { nazwa_0_1_1 } else { nazwa_pliku };
+    // Nazwa w zapowiedzi przeszła już przez to raz, a drugi raz potrafi się jeszcze skrócić, stąd dwa razy
+    przytnij(&przytnij(&nazwa)) == przytnij(&zgoda.nazwa)
+        && spis.bajty().is_some_and(|b| b <= zgoda.bajty)
+        && spis.plikow() <= zgoda.plikow
+        && foldery <= zgoda.plikow.saturating_add(WOLNYCH_FOLDEROW)
+}
+
 impl Odbior {
     /// Zgoda jest. Odczytuje, co zostało po poprzednim uruchomieniu, i rezerwuje miejsce na resztę.
     /// Drugi element to gotowe pliki, gdy paczka była już skończona, a silnik o tym nie wiedział.
@@ -201,11 +221,17 @@ impl Odbior {
             rundy: AtomicU32::new(0),
             paczka,
         };
-        let wersja = o.wczytaj().map_err(blad)?;
-        if let Some(v) = &wersja
-            && let Some(gdzie) = koniec::wznow(&o, v).map_err(blad)?
-        {
-            return Ok((Self { stan: tokio::sync::Mutex::new(Stan { skonczona: true, ..Stan::default() }), ..o }, Some(gdzie)));
+        let mut wersja = o.wczytaj().map_err(blad)?;
+        if let Some(v) = &wersja {
+            if let Some(gdzie) = koniec::wznow(&o, v).map_err(blad)? {
+                return Ok((Self { stan: tokio::sync::Mutex::new(Stan { skonczona: true, ..Stan::default() }), ..o }, Some(gdzie)));
+            }
+            if !v.katalog.is_dir() {
+                wersja = None;
+            }
+        }
+        if wersja.is_none() {
+            let _ = usun_dane(&o.tmp, &nr); // i tak zniknęłyby przy nowym spisie, a do tego czasu zabierałyby miejsce
         }
         let ile = wersja.as_ref().map_or_else(|| szacunek(&o.paczka), |v| v.brakuje_na_dysku());
         let r = o.w.miejsce.zarezerwuj(&o.cel, ile, None)?;
@@ -227,7 +253,7 @@ impl Odbior {
             return Ok(Some(v));
         }
         if !v.katalog.is_dir() {
-            // Ktoś skasował ukryty folder z danymi
+            // Ktoś skasował ukryty folder z danymi albo leży tam folder z wersji 0.1.1, patrz `zbuduj`
             let _ = fs::remove_file(self.stan_folder.join("mapa"));
             return Ok(None);
         }
@@ -244,12 +270,15 @@ impl Odbior {
     /// Sprawdza cudzy spis. `None`: odrzucony.
     fn zbuduj(&self, json: &[u8], id: &Suma) -> Option<Wersja> {
         let spis = Spis::wczytaj(json, id)?;
-        if spis.bajty()? > self.paczka.bajty || spis.plikow() > self.paczka.plikow {
+        if !zgodny(&spis, &self.paczka) {
+            tracing::warn!(nr = %self.nr.krotko(), "w paczce jest co innego, niż było na karcie");
             return None;
         }
         let sciezki = spis.sciezki()?;
         let uklad = Uklad::nowy(&spis.wpisy, self.w.ust.kawalek)?;
         let krotko: String = id[..8].iter().map(|b| format!("{b:02x}")).collect();
+        // Folder, w którym wersja 0.1.1 ma „strona.url”, zostaje pod inną nazwą, więc taka paczka idzie raz od nowa
+        let krotko = if spis.inaczej_niz_0_1_1() { krotko + "_" } else { krotko };
         Some(Wersja {
             id: *id,
             utworzone: spis.wpisy.iter().map(|_| AtomicBool::new(false)).collect(),
@@ -770,5 +799,66 @@ impl Wersja {
             .filter_map(|i| self.sciezki[i].to_str().map(str::to_owned))
             .filter(|n| byly.insert(n.clone()))
             .collect()
+    }
+}
+
+#[cfg(test)]
+mod testy {
+    use super::*;
+    use crate::spis::{Wpis, testy::wpis};
+
+    /// Zapowiedź przechodzi przez silnik, który przycina nazwę do pokazania. `zapowiedziana` to nazwa od nadawcy.
+    fn wchodzi(wpisy: Vec<Wpis>, zapowiedziana: &str) -> bool {
+        let spis = Spis { stemple: String::new(), wpisy };
+        let p = Paczka { nr: Nr::losowy(), nazwa: nazwa_pliku(zapowiedziana), plikow: spis.plikow(), bajty: spis.bajty().unwrap(), do_pytania: None };
+        zgodny(&spis, &p)
+    }
+
+    #[test]
+    fn na_dysk_wchodzi_to_co_bylo_na_karcie() {
+        let plik = |n: &str| wpis(0, n, Some(5));
+        let dlugi = format!("{}.pdf", "ż".repeat(200));
+        // Po dopisaniu podkreślnika ma 121 znaków, więc drugie przycięcie zmieniłoby ją jeszcze raz
+        let zastrzezona = format!("CON.{}", "a".repeat(200));
+        for n in ["raport.pdf", "aux.txt", "faktura\u{202e}fdp.exe", "kropka.", " ", &dlugi, &zastrzezona] {
+            assert!(wchodzi(vec![plik(n)], n), "uczciwa paczka odrzucona: {n:?}");
+        }
+        assert!(wchodzi(vec![wpis(0, "zdjęcia", None), wpis(1, "a.jpg", Some(5)), wpis(1, "b.jpg", Some(5))], "zdjęcia"));
+        let kilka = || vec![plik(&dlugi), wpis(0, "folder", None), wpis(2, "c", Some(1)), plik("b.txt")];
+        assert!(wchodzi(kilka(), &nazwy::paczki(&dlugi, 3)));
+
+        assert!(!wchodzi(vec![plik("raport.exe")], "raport.pdf"));
+        // Końcówka schowana za długą nazwą, także wtedy, gdy nadawca sam zapowiada to, co chce pokazać
+        let (odstepy, litery) = (format!("raport.pdf{}.exe", " ".repeat(120)), format!("{}.pdf", "a".repeat(116)));
+        for (n, udaje) in [(odstepy.clone(), "raport.pdf"), (format!("{litery}.exe"), &*litery)] {
+            assert!(nazwa_pliku(&n).ends_with(".exe"), "karta nie mówi, że to program: {}", nazwa_pliku(&n));
+            assert!(wchodzi(vec![plik(&n)], &n) && !wchodzi(vec![plik(&n)], udaje));
+        }
+        // Zgody z bazy 0.1.1, która ucinała nazwę do 120 znaków
+        let zgoda = |n: &str| Paczka { nr: Nr::losowy(), nazwa: n.into(), plikow: 9, bajty: 99, do_pytania: None };
+        let spis = |wpisy| Spis { stemple: String::new(), wpisy };
+        for (n, stara) in [(&dlugi, "ż".repeat(120)), (&zastrzezona, format!("_CON.{}", "a".repeat(116))), (&"b".repeat(110), "b".repeat(110))] {
+            assert!(zgodny(&spis(vec![plik(n)]), &zgoda(&stara)), "zgoda sprzed aktualizacji przepadła: {n}");
+        }
+        assert!(zgodny(&spis(kilka()), &zgoda(&"ż".repeat(120))));
+        assert!(!zgodny(&spis(vec![plik("inny.pdf")]), &zgoda(&"ż".repeat(120))) && !zgodny(&spis(vec![plik(&odstepy)]), &zgoda("raport.pdf")));
+        assert!(!wchodzi(vec![wpis(0, "raport.pdf", None), wpis(1, "wirus.exe", Some(5)), wpis(0, "drugi.exe", Some(5))], "raport.pdf"));
+        assert!(!wchodzi(vec![plik("a.txt"), plik("b.txt")], "a.txt"), "karta przemilczała drugi plik");
+
+        // Nazwa się zgadza, a reszta zgody nie
+        let zgoda = Paczka { nr: Nr::losowy(), nazwa: "zdjęcia".into(), plikow: 1, bajty: 10, do_pytania: None };
+        let spis = |pliki: &[u64]| Spis {
+            stemple: String::new(),
+            wpisy: std::iter::once(wpis(0, "zdjęcia", None)).chain(pliki.iter().map(|b| wpis(1, "a.jpg", Some(*b)))).collect(),
+        };
+        let w: Vec<_> = [&[10][..], &[11], &[1, 1], &[u64::MAX, 2]].map(|p| zgodny(&spis(p), &zgoda)).into();
+        assert_eq!(w, [true, false, false, false]);
+    }
+
+    #[test]
+    fn folderow_nie_moze_byc_dowolnie_duzo() {
+        let foldery = |ile: usize| std::iter::once(wpis(0, "projekt", None)).chain((1..ile).map(|i| wpis(1, &format!("{i}"), None))).collect();
+        assert!(wchodzi(foldery(40_000), "projekt"));
+        assert!(!wchodzi(foldery(150_000), "projekt"));
     }
 }

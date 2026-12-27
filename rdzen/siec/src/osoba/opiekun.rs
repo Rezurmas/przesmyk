@@ -39,6 +39,7 @@ impl Osoba {
         if stan.zamknieta {
             return;
         }
+        self.zglos_zmiany(&mut stan, false);
         let pora = teraz.saturating_duration_since(stan.ostatnia_pora) >= self.wezel.czasy.pora;
         if pora {
             stan.ostatnia_pora = teraz;

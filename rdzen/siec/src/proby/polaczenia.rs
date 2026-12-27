@@ -2,6 +2,7 @@ use std::{sync::atomic::Ordering::Relaxed, time::Duration};
 
 use bytes::Bytes;
 use iroh::{
+    TransportAddr::{self, Ip, Relay},
     Watcher,
     endpoint::{ConnectOptions, Connection},
 };
@@ -21,7 +22,9 @@ use crate::{
     osoba::Tor,
     powitanie::{self, Powitanie},
     predkosc::Pokretlo,
+    punkty::Gniazda,
     ramka,
+    sterowanie::{self, Sterowanie},
     strumien::Zrywany,
     transport,
 };
@@ -100,6 +103,23 @@ impl Spoza {
         dzwonienie.await.expect("połączenie, jeszcze bez powitania")
     }
 
+    /// Znajomy decyduje, które połączenie jest główne, a każde ma z innego punktu, choć z tym samym kluczem.
+    async fn dwa_punkty(t: &Tozsamosc, przekaznik: &iroh::RelayUrl, gniazda: [Option<std::net::SocketAddr>; 2]) -> [iroh::Endpoint; 2] {
+        let nowy = |gniazdo: Option<std::net::SocketAddr>, tryb| {
+            let b = iroh::Endpoint::builder(iroh::endpoint::presets::Minimal)
+                .secret_key(iroh::SecretKey::from_bytes(t.sekret(Punkt::Dom)))
+                .relay_mode(tryb)
+                .clear_ip_transports();
+            match gniazdo {
+                Some(g) => b.bind_addr(g).expect("adres"),
+                None => b,
+            }
+        };
+        // Przekaźnik zna jeden punkt na klucz, więc ma go tylko pierwszy.
+        let a = nowy(gniazda[0], iroh::RelayMode::custom([przekaznik.clone()])).bind().await.expect("punkt");
+        [a, nowy(gniazda[1], iroh::RelayMode::Disabled).bind().await.expect("punkt")]
+    }
+
     fn powitanie(&self) -> Powitanie {
         Powitanie::nasze(&self.t, 1, Nr::losowy(), false, None, vec![])
     }
@@ -147,12 +167,7 @@ async fn obcy_nie_przechodzi_przez_dom() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn wstrzymany_nie_trafia_do_odbiorcy() {
     let p = Przekaznik::nowy(MS(1)).await;
-    let (ta, tb) = dwoje();
-    let urle = [p.url.clone()];
-    let a = strona(&ta, petla(), &urle, Czasy::default()).await;
-    let b = strona(&tb, petla(), &urle, Czasy::default()).await;
-    a.siec.osoby(vec![znajomy(&tb, Some(&p.url))]).await;
-    b.siec.osoby(vec![znajomy(&ta, Some(&p.url))]).await;
+    let ([ta, tb], a, b) = poznani(std::slice::from_ref(&p.url), (petla(), petla()), Czasy::default()).await;
     az(S(15), "połączenie", || a.wprost(b.ja) && a.ma_zapas(b.ja)).await;
     assert!(b.list(a.ja, "przed").await);
 
@@ -350,15 +365,10 @@ async fn restart_jednej_strony_wraca_w_kilka_sekund() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn po_obudzeniu_dzwoni_od_razu() {
     let p = Przekaznik::nowy(MS(1)).await;
-    let (ta, tb) = dwoje();
     let l = Lacze::nowe(Opis::default());
-    let urle = [p.url.clone()];
     // Bez obudz() następna próba byłaby dopiero za minutę, a powrót internetu tu nie pomaga.
     let czasy = Czasy { bez_internetu: S(3600), dzwonienie: S(3), poza_od: S(60), szukanie: [(S(0), S(60)); 3], ..Czasy::default() };
-    let a = strona(&ta, l.a.clone(), &urle, czasy.clone()).await;
-    let b = strona(&tb, l.b.clone(), &urle, czasy).await;
-    a.siec.osoby(vec![znajomy(&tb, Some(&p.url))]).await;
-    b.siec.osoby(vec![znajomy(&ta, Some(&p.url))]).await;
+    let (_, a, b) = poznani(std::slice::from_ref(&p.url), (l.a.clone(), l.b.clone()), czasy).await;
     az(S(15), "połączenie", || a.wprost(b.ja)).await;
     // Długi sen: obie strony już wiedzą, że połączenia nie ma, i pierwsze próby się nie udały.
     l.tnij(true);
@@ -380,13 +390,8 @@ async fn po_obudzeniu_dzwoni_od_razu() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn obudz_szybko_wykrywa_martwe_polaczenie() {
     let p = Przekaznik::nowy(MS(1)).await;
-    let (ta, tb) = dwoje();
     let l = Lacze::nowe(Opis::default());
-    let urle = [p.url.clone()];
-    let mut a = strona(&ta, l.a.clone(), &urle, Czasy::default()).await;
-    let b = strona(&tb, l.b.clone(), &urle, Czasy::default()).await;
-    a.siec.osoby(vec![znajomy(&tb, Some(&p.url))]).await;
-    b.siec.osoby(vec![znajomy(&ta, Some(&p.url))]).await;
+    let (_, mut a, b) = poznani(std::slice::from_ref(&p.url), (l.a.clone(), l.b.clone()), Czasy::default()).await;
     a.zdarzenie(S(15), Strona::jest).await.expect("połączenie");
     a.siec.obudz();
     tokio::time::sleep(S(4)).await;
@@ -403,12 +408,7 @@ async fn obudz_szybko_wykrywa_martwe_polaczenie() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn wolania_ze_zwyklego_watku() {
     let p = Przekaznik::nowy(MS(1)).await;
-    let (ta, tb) = dwoje();
-    let urle = [p.url.clone()];
-    let a = strona(&ta, petla(), &urle, Czasy::default()).await;
-    let b = strona(&tb, petla(), &urle, Czasy::default()).await;
-    a.siec.osoby(vec![znajomy(&tb, Some(&p.url))]).await;
-    b.siec.osoby(vec![znajomy(&ta, Some(&p.url))]).await;
+    let (_, a, b) = poznani(std::slice::from_ref(&p.url), (petla(), petla()), Czasy::default()).await;
     az(S(15), "połączenie", || a.wprost(b.ja)).await;
     let (siec, kto, port) = (a.siec.clone(), b.ja, a.siec.port());
     let watek = std::thread::spawn(move || {
@@ -430,14 +430,9 @@ async fn wolania_ze_zwyklego_watku() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn przesiada_sie_na_droge_wprost_bez_zgubionego_listu() {
     let p = Przekaznik::nowy(MS(10)).await;
-    let (ta, tb) = dwoje();
     let l = Lacze::nowe(Opis::default());
     l.tnij(true);
-    let urle = [p.url.clone()];
-    let a = strona(&ta, l.a.clone(), &urle, Czasy::default()).await;
-    let b = strona(&tb, l.b.clone(), &urle, Czasy::default()).await;
-    a.siec.osoby(vec![znajomy(&tb, Some(&p.url))]).await;
-    b.siec.osoby(vec![znajomy(&ta, Some(&p.url))]).await;
+    let (_, a, b) = poznani(std::slice::from_ref(&p.url), (l.a.clone(), l.b.clone()), Czasy::default()).await;
     az(S(15), "połączenie przez przekaźnik", || a.osoba(b.ja).is_some_and(|o| o.polaczona())).await;
     assert!(!a.wprost(b.ja));
     let nadawca = {
@@ -463,13 +458,8 @@ async fn przesiada_sie_na_droge_wprost_bez_zgubionego_listu() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn o_przeszkodzie_wie_tez_druga_osoba() {
     let p = Przekaznik::nowy(MS(1)).await;
-    let (ta, tb) = dwoje();
     let l = Lacze::nowe(Opis::default());
-    let urle = [p.url.clone()];
-    let mut a = strona(&ta, l.a.clone(), &urle, Czasy::default()).await;
-    let mut b = strona(&tb, l.b.clone(), &urle, Czasy::default()).await;
-    a.siec.osoby(vec![znajomy(&tb, Some(&p.url))]).await;
-    b.siec.osoby(vec![znajomy(&ta, Some(&p.url))]).await;
+    let (_, mut a, mut b) = poznani(std::slice::from_ref(&p.url), (l.a.clone(), l.b.clone()), Czasy::default()).await;
     let slyszy = |od, x| move |z: &ZdarzenieSieci| matches!(z, ZdarzenieSieci::Przeszkoda { kto, co } if *kto == od && *co == x);
     let vpn = Some(Przeszkoda::Vpn);
     b.wezel.ustaw_przeszkode(vpn);
@@ -486,15 +476,202 @@ async fn o_przeszkodzie_wie_tez_druga_osoba() {
     tokio::join!(a.siec.zamknij(), b.siec.zamknij());
 }
 
+/// Silnik ma jeden wątek i każdą zmianę zapisuje. Zasypany nimi nie doszedłby nawet do „Wstrzymaj”.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn zalew_zmian_dochodzi_do_silnika_jako_kilka_ostatnich() {
+    let p = Przekaznik::nowy(MS(1)).await;
+    let drugi: iroh::RelayUrl = "http://127.0.0.1:9".parse().expect("adres");
+    let (_, mut a, b) = poznani(&[p.url.clone(), drugi.clone()], (petla(), petla()), Czasy::default()).await;
+    az(S(15), "połączenie", || a.wprost(b.ja) && b.wprost(a.ja)).await;
+    let (vpn, on) = (Some(Przeszkoda::Vpn), b.osoba(a.ja).expect("osoba"));
+    let powiedz = |i: u32| {
+        let (kolejny, parzysty) = (u64::MAX / 4 + u64::from(i), i.is_multiple_of(2));
+        let url = if parzysty { &p.url } else { &drugi }.to_string();
+        on.powiedz(&Sterowanie::Przekaznik { kolejny, url, czasy: vec![(p.url.to_string(), i)] });
+        on.powiedz(&Sterowanie::Przeszkoda { kolejny, jaka: if parzysty { None } else { vpn } });
+    };
+    let klucz_b = b.ja;
+    let adres = |z: &ZdarzenieSieci| match z {
+        ZdarzenieSieci::Adres { kto, przekaznik: Some(u), .. } if *kto == klucz_b => Some(u.clone()),
+        _ => None,
+    };
+    let przeszkoda = |z: &ZdarzenieSieci| match z {
+        ZdarzenieSieci::Przeszkoda { kto, co } if *kto == Some(klucz_b) => Some(*co),
+        _ => None,
+    };
+    powiedz(1);
+    a.zdarzenie(S(1), |z| adres(z).is_some()).await.expect("pierwsza zmiana po ciszy idzie od razu");
+    for i in 2..=201 {
+        powiedz(i);
+        // Po trochu, żeby doszły po kolei. Spóźniona z mniejszym numerem i tak się nie liczy.
+        tokio::time::sleep(MS(1)).await;
+    }
+    az(S(10), "ostatnia zmiana doszła", || {
+        a.osoba(klucz_b).is_some_and(|o| o.czasy_do_przekaznikow().get(&p.url) == Some(&201))
+    })
+    .await;
+    // Połączenie znika zaraz potem, a silnik i tak ma poznać ostatni stan.
+    b.siec.osoby(vec![]).await;
+    let (mut adresy, mut przeszkody) = (vec![], vec![]);
+    let zbieraj = |z: &ZdarzenieSieci| {
+        adresy.extend(adres(z));
+        przeszkody.extend(przeszkoda(z));
+        false
+    };
+    a.zdarzenie(S(8), zbieraj).await;
+    println!("adresów {}, przeszkód {}", adresy.len(), przeszkody.len());
+    assert!(adresy.len() <= 5 && przeszkody.len() <= 5, "silnik dostał {} adresów i {} przeszkód", adresy.len(), przeszkody.len());
+    assert!(adresy.last().is_none_or(|u| *u == drugi.to_string()), "{adresy:?}");
+    assert_eq!(przeszkody.last().copied().unwrap_or(vpn), vpn, "{przeszkody:?}");
+    // Po wstrzymaniu nic nie czeka na swoją porę.
+    a.siec.osoby(vec![]).await;
+    a.zdarzenie(S(1), |z| przeszkoda(z) == Some(None)).await.expect("wstrzymana osoba nie ma VPN-u");
+    tokio::join!(a.siec.zamknij(), b.siec.zamknij());
+}
+
+/// Zmiana, która czeka na swoją porę, nie ginie ani z zerwanym połączeniem, ani ze wstrzymaną osobą.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn czekajaca_zmiana_dochodzi_do_silnika() {
+    for wstrzymanie in [false, true] {
+        let p = Przekaznik::nowy(MS(1)).await;
+        let drugi: iroh::RelayUrl = "http://127.0.0.1:9".parse().expect("adres");
+        let (_, mut a, b) = poznani(&[p.url.clone(), drugi.clone()], (petla(), petla()), Czasy::default()).await;
+        az(S(15), "połączenie", || a.wprost(b.ja) && b.wprost(a.ja)).await;
+        let on = b.osoba(a.ja).expect("osoba");
+        let powiedz = |i: u32, url: &iroh::RelayUrl| {
+            let kolejny = u64::MAX / 4 + u64::from(i);
+            on.powiedz(&Sterowanie::Przekaznik { kolejny, url: url.to_string(), czasy: vec![(p.url.to_string(), i)] });
+        };
+        let adres = |u: &iroh::RelayUrl| {
+            let u = u.to_string();
+            move |z: &ZdarzenieSieci| matches!(z, ZdarzenieSieci::Adres { przekaznik: Some(x), .. } if *x == u)
+        };
+        powiedz(1, &drugi);
+        a.zdarzenie(S(1), adres(&drugi)).await.expect("pierwsza zmiana");
+        powiedz(2, &p.url);
+        az(S(2), "druga zmiana doszła", || a.osoba(b.ja).is_some_and(|o| o.czasy_do_przekaznikow().get(&p.url) == Some(&2))).await;
+        let granica = if wstrzymanie {
+            a.siec.osoby(vec![]).await;
+            S(1)
+        } else {
+            b.siec.osoby(vec![]).await;
+            S(6)
+        };
+        a.zdarzenie(granica, adres(&p.url)).await.expect("druga zmiana też trafia do silnika");
+        tokio::join!(a.siec.zamknij(), b.siec.zamknij());
+    }
+}
+
+/// Dzwoni do domu tej osoby i się przedstawia. Oddaje połączenie i jego numer.
+async fn wejdz(z: &iroh::Endpoint, t: &Tozsamosc, do_kogo: &Tozsamosc, drogi: impl IntoIterator<Item = TransportAddr>) -> (Connection, Nr) {
+    let id = iroh::EndpointId::from_bytes(do_kogo.punkt(Punkt::Dom).bajty()).expect("klucz");
+    let p = z.connect(iroh::EndpointAddr::from_parts(id, drogi), ALPN_DOM).await.expect("połączenie");
+    let w = Powitanie::nasze(t, 1, Nr::losowy(), false, None, vec![]);
+    powitanie::dzwoniacy(&p, &w, S(5)).await.expect("powitanie");
+    (p, w.polaczenie)
+}
+
+/// Pierwsza ma większy klucz, więc o głównym połączeniu decyduje druga.
+fn dwoje_decyduje_druga() -> (std::sync::Arc<Tozsamosc>, std::sync::Arc<Tozsamosc>) {
+    let (x, y) = dwoje();
+    if x.klucz().bajty() > y.klucz().bajty() { (x, y) } else { (y, x) }
+}
+
+/// Tak wychodzi po wstrzymaniu i zaraz wznowieniu. Biblioteka wybiera jedną drogę na całą osobę, więc połączenie może mieć
+/// działającą drogę wprost, a nie mieć tej wybranej. Plik i tak ma iść nią, a gdy zniknie, nie przejść na przekaźnik.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn plik_idzie_droga_wprost_choc_wybrana_jest_w_innym_polaczeniu() {
+    let p = Przekaznik::nowy(MS(1)).await;
+    let l = Lacze::nowe(Opis { mbit: 80.0, ..Opis::default() });
+    let (Gniazda::Dokladnie { gniazda: nasze, ogloszone }, Gniazda::Dokladnie { gniazda: ich, .. }) = (&l.a, &l.b) else { panic!() };
+    let (ta, tb) = dwoje_decyduje_druga();
+    let a = strona(&ta, l.a.clone(), std::slice::from_ref(&p.url), Czasy::default()).await;
+    a.siec.osoby(vec![znajomy(&tb, None)]).await;
+    let punkty = Spoza::dwa_punkty(&tb, &p.url, [Some(ich[0]), Some("127.0.0.1:0".parse().expect("adres"))]).await;
+    let (_wybrane, _) = wejdz(&punkty[1], &tb, &ta, [Ip(nasze[0])]).await;
+    az(S(5), "wybrana droga", || a.wprost(tb.klucz())).await;
+    let (x, id) = wejdz(&punkty[0], &tb, &ta, [Ip(ogloszone[0]), Relay(p.url.clone())]).await;
+    assert!(sterowanie::wyslij(&x, &Sterowanie::Glowne { kolejny: 100 }).await);
+    let glowna = || a.osoba(tb.klucz()).and_then(|o| o.trasy().glowna).filter(|g| g.id == id);
+    az(S(10), "obie drogi, żadna nie jest wybrana", || {
+        glowna().is_some_and(|g| {
+            let d = g.p.paths();
+            d.iter().any(|d| d.is_ip()) && d.iter().any(|d| d.is_relay()) && !d.iter().any(|d| d.is_selected())
+        })
+    })
+    .await;
+    let mut s = a.siec.plik(tb.klucz()).await.expect("strumień pliku");
+    let (odebrane, przed) = (std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0)), p.ile());
+    let ile = odebrane.clone();
+    let czytelnik = tokio::spawn(async move {
+        let mut buf = vec![0; 256 << 10];
+        while let Ok((_s, mut r)) = x.accept_bi().await {
+            // Obok pliku przychodzi też sterowanie.
+            if r.read_exact(&mut buf[..1]).await.is_ok() && buf[0] == ramka::PLIK {
+                while let Ok(Some(n)) = r.read(&mut buf).await {
+                    ile.fetch_add(n as u64, Relaxed);
+                }
+            }
+        }
+    });
+    let pisarz = tokio::spawn(async move { while tokio::io::AsyncWriteExt::write_all(&mut s.pisz, &[7; 64 << 10]).await.is_ok() {} });
+    az(S(10), "plik leci", || odebrane.load(Relaxed) > 4 << 20).await;
+    l.tnij(true);
+    tokio::time::timeout(S(9), pisarz).await.expect("nadawca widzi zerwanie").expect("zadanie");
+    tokio::time::sleep(S(2)).await;
+    println!("odebrane {} B, przez przekaźnik {} B", odebrane.load(Relaxed), p.ile() - przed);
+    assert!(p.ile() - przed < 256 << 10, "przez przekaźnik poszło {} B", p.ile() - przed);
+    czytelnik.abort();
+    a.siec.zamknij().await;
+}
+
+/// Znajomy decyduje, które połączenie jest główne, więc może nimi przeskakiwać. Silnik ma słyszeć o tym rzadko, ale
+/// w końcu prawdę, a o połączeniu i zerwaniu od razu.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn przeskakiwanie_glownym_polaczeniem_nie_zalewa_silnika() {
+    let p = Przekaznik::nowy(MS(1)).await;
+    let (ta, tb) = dwoje_decyduje_druga();
+    let mut a = strona(&ta, petla(), std::slice::from_ref(&p.url), Czasy::default()).await;
+    a.siec.osoby(vec![znajomy(&tb, None)]).await;
+    let punkty = Spoza::dwa_punkty(&tb, &p.url, [None, Some("127.0.0.1:0".parse().expect("adres"))]).await;
+    let stan = |z: &ZdarzenieSieci| match z {
+        ZdarzenieSieci::Lacznosc { stan: StanLacza::Polaczono { wprost, .. }, .. } => Some(Some(*wprost)),
+        ZdarzenieSieci::Lacznosc { .. } => Some(None),
+        _ => None,
+    };
+    let (daleko, _) = wejdz(&punkty[0], &tb, &ta, [Relay(p.url.clone())]).await;
+    a.zdarzenie(S(1), |z| stan(z) == Some(Some(false))).await.expect("połączenie od razu");
+    let nasz: std::net::SocketAddr = ([127, 0, 0, 1], a.siec.port()).into();
+    let (blisko, _) = wejdz(&punkty[1], &tb, &ta, [Ip(nasz)]).await;
+    a.zdarzenie(S(1), |z| stan(z) == Some(Some(true))).await.expect("pierwsza zmiana od razu");
+    let mut zmiany = vec![];
+    for kolejny in 100..=199u64 {
+        let ktore = if kolejny % 2 == 0 { &blisko } else { &daleko };
+        assert!(sterowanie::wyslij(ktore, &Sterowanie::Glowne { kolejny }).await);
+        a.zdarzenie(MS(30), |z| {
+            zmiany.extend(stan(z));
+            false
+        })
+        .await;
+    }
+    a.zdarzenie(S(4), |z| {
+        zmiany.extend(stan(z));
+        false
+    })
+    .await;
+    println!("zdarzeń: {}", zmiany.len());
+    assert!(zmiany.len() <= 4, "silnik dostał {} zdarzeń", zmiany.len());
+    assert_eq!(zmiany.last(), Some(&Some(false)), "na końcu główne szło przez przekaźnik");
+    blisko.close(ramka::KOD_KONIEC, b"");
+    daleko.close(ramka::KOD_KONIEC, b"");
+    a.zdarzenie(S(1), |z| stan(z) == Some(None)).await.expect("zerwanie od razu");
+    a.siec.zamknij().await;
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn wstrzymanie_zapomina_o_przeszkodzie() {
     let p = Przekaznik::nowy(MS(1)).await;
-    let (ta, tb) = dwoje();
-    let urle = [p.url.clone()];
-    let mut a = strona(&ta, petla(), &urle, Czasy::default()).await;
-    let b = strona(&tb, petla(), &urle, Czasy::default()).await;
-    a.siec.osoby(vec![znajomy(&tb, Some(&p.url))]).await;
-    b.siec.osoby(vec![znajomy(&ta, Some(&p.url))]).await;
+    let ([_, tb], mut a, b) = poznani(std::slice::from_ref(&p.url), (petla(), petla()), Czasy::default()).await;
     let slyszy = |x| move |z: &ZdarzenieSieci| matches!(z, ZdarzenieSieci::Przeszkoda { kto: Some(k), co } if *k == b.ja && *co == x);
     b.wezel.ustaw_przeszkode(Some(Przeszkoda::Vpn));
     a.zdarzenie(S(15), slyszy(Some(Przeszkoda::Vpn))).await.expect("VPN po drugiej stronie");
@@ -508,12 +685,7 @@ async fn wstrzymanie_zapomina_o_przeszkodzie() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn opis_nie_ma_adresow_ip() {
     let p = Przekaznik::nowy(MS(1)).await;
-    let (ta, tb) = dwoje();
-    let urle = [p.url.clone()];
-    let a = strona(&ta, petla(), &urle, Czasy::default()).await;
-    let b = strona(&tb, petla(), &urle, Czasy::default()).await;
-    a.siec.osoby(vec![znajomy(&tb, Some(&p.url))]).await;
-    b.siec.osoby(vec![znajomy(&ta, Some(&p.url))]).await;
+    let (_, a, b) = poznani(std::slice::from_ref(&p.url), (petla(), petla()), Czasy::default()).await;
     az(S(15), "połączenie wprost", || a.wprost(b.ja)).await;
     // Zmiana adresu też ma być opisana samym słowem.
     let raport = |ip: [u8; 4], port| {

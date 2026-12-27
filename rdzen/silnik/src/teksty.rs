@@ -106,24 +106,6 @@ pub fn bez_odpowiedzi(w: WynikPytania) -> &'static str {
     }
 }
 
-/// Jeden człon ścieżki, z którym Windows sobie poradzi. Nadaje się też do pokazania człowiekowi.
-pub fn nazwa_pliku(wpis: &str) -> String {
-    let t: String = wpis
-        .chars()
-        .filter(|c| !c.is_control() && !niewidoczny(*c))
-        .map(|c| if matches!(c, '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*') { '_' } else { c })
-        .take(120)
-        .collect();
-    let t = t.trim().trim_end_matches(['.', ' ']);
-    let rdzen = t.split('.').next().unwrap_or_default().trim_end().to_ascii_uppercase();
-    let zastrzezona = matches!(&*rdzen, "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$")
-        || (rdzen.starts_with("COM") || rdzen.starts_with("LPT")) && rdzen.chars().count() == 4;
-    match t {
-        "" => "bez nazwy".to_owned(),
-        t if zastrzezona => format!("_{t}"),
-        t => t.to_owned(),
-    }
-}
 
 fn niewidoczny(c: char) -> bool {
     matches!(c, '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}')
@@ -153,6 +135,8 @@ pub fn imie(wpis: &str) -> Option<String> {
 
 #[cfg(test)]
 mod testy {
+    use wspolne::okno::{NAZWA_NA_KARCIE, nazwa_pliku};
+
     use super::*;
 
     #[test]
@@ -203,6 +187,14 @@ mod testy {
         ] {
             assert_eq!(nazwa_pliku(z), na, "{z:?}");
         }
+        // Długa traci środek, a końcówka zostaje. Drugie przejście niczego już nie zmienia.
+        for (z, koniec) in [("ż".repeat(200) + ".pdf.exe", "żż.pdf.exe"), ("CON.".to_owned() + &"a".repeat(300), "aaa"), ("a".repeat(200) + ".exe i 199999 innych", "a.exe i 199999 innych")] {
+            let n = nazwa_pliku(&z);
+            assert!(n.chars().count() == NAZWA_NA_KARCIE && n.contains('…') && n.ends_with(koniec) && nazwa_pliku(&n) == n, "{n}");
+        }
+        // Folder osoby nazywa się jak jej imię, a to ma najwyżej 40 znaków, więc nigdy się nie skraca
+        let i = imie(&"Ż".repeat(90)).unwrap();
+        assert_eq!(nazwa_pliku(&i), i);
     }
 
     #[test]

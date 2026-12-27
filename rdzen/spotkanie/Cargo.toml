@@ -21,5 +21,8 @@ tracing.workspace = true
 vodozemac.workspace = true
 wspolne.workspace = true
 
+[dev-dependencies]
+iroh-relay = { workspace = true, features = ["server"] }
+
 [lints]
 workspace = true

@@ -1,4 +1,4 @@
-// Scenariusze: co, kiedy i na którym ekranie się dzieje. Ten sam plik służy stronie i makiecie.
+// Scenariusze: co, kiedy i na którym ekranie się dzieje.
 'use strict';
 const Sceny = (() => {
   const { st, E, seg, mix, clamp, smooth } = Ruch;
@@ -6,15 +6,13 @@ const Sceny = (() => {
   const scena = $('scena'), karty = [$('kartaA'), $('kartaB')], opis = $('opis'), etyk = $('etykieta');
   const JA = 'Miedziany Borsuk 4827', ON = 'Nocna Wydra 1193';
   const spokojnie = matchMedia('(prefers-reduced-motion: reduce)');
-  let tempo = 1, reczny = false, bieg = 0, raf = 0, aktywne = [], ostatnia = 0, linieB = null, ikonaImg = null, rozm = { etap: 0, slow: 0 }, czekaNaKlik = false;
+  let tempo = 1, bieg = 0, raf = 0, aktywne = [], ostatnia = 0, linieB = null, ikonaImg = null, rozm = { etap: 0, slow: 0 }, czekaNaKlik = false;
 
   // ---------- układ ----------
-  // Na stronie monitory mają pełne ramki, w makiecie wychodzą poza okno i widać tylko brzegi, którymi się stykają
-  const pelne = scena.dataset.ramki === 'pelne';
   function uklad() {
-    const r = scena.getBoundingClientRect(), dpr = Math.min(2, devicePixelRatio || 1), przerwa = pelne ? Math.max(8, r.width * .012) : Math.max(6, r.width * .009), rama = pelne ? clamp(r.width * .0052, 4, 7) : clamp(r.width * .0095, 6, 13), bok = pelne ? rama : 0;
-    const pol = (r.width - przerwa) / 2, w = pol - rama - bok, h = r.height - rama * 2, S = clamp(Math.min(pol / 610, h / (r.width > innerWidth ? 470 : 520)), .28, 1.15), cy = Math.round(h * .468);
-    Ruch.rozmiar({ w: r.width, h: r.height, S, a: { x: bok, y: rama, w, h, cy }, b: { x: pol + przerwa + rama, y: rama, w, h, cy } }, dpr);
+    const r = scena.getBoundingClientRect(), dpr = Math.min(2, devicePixelRatio || 1), przerwa = Math.max(8, r.width * .012), rama = clamp(r.width * .0052, 4, 7);
+    const pol = (r.width - przerwa) / 2, w = pol - rama * 2, h = r.height - rama * 2, S = clamp(Math.min(pol / 610, h / (r.width > innerWidth ? 470 : 520)), .28, 1.15), cy = Math.round(h * .468);
+    Ruch.rozmiar({ w: r.width, h: r.height, S, a: { x: rama, y: rama, w, h, cy }, b: { x: pol + przerwa + rama, y: rama, w, h, cy } }, dpr);
     scena.style.setProperty('--rama', rama + 'px'); scena.style.setProperty('--przerwa', przerwa + 'px');
     karty.forEach((k, i) => { const s = Ruch.scr[i]; k.style.transform = `translate(${Ruch.naX(i, 264) - 176 * S}px, ${s.y + cy - 104 * S}px) scale(${S})`; });
     etyk.style.transform = `translate(${Ruch.naX(0, 42)}px, ${Ruch.scr[0].y + cy + 68 * S}px) scale(${Math.max(S, .62)}) translateX(-100%)`;
@@ -34,9 +32,9 @@ const Sceny = (() => {
     raf = 0; const dt = ostatnia ? Math.min(50, t - ostatnia) * tempo : 0; ostatnia = t;
     const kon = []; for (const a of aktywne) { a.t += dt; a.k.at(Math.min(a.t, a.k.dur)); if (a.t >= a.k.dur) kon.push(a); }
     aktywne = aktywne.filter((a) => !kon.includes(a)); Ruch.rysuj(); kon.forEach((a) => a.ok());
-    if (aktywne.length && !reczny) raf = requestAnimationFrame(petla); else if (!reczny) ostatnia = 0;
+    if (aktywne.length) raf = requestAnimationFrame(petla); else ostatnia = 0;
   }
-  const graj = (k) => new Promise((ok) => { const b = bieg; aktywne.push({ k, t: 0, ok: () => { if (b === bieg) ok(); } }); if (!raf && !reczny) { ostatnia = 0; raf = requestAnimationFrame(petla); } });
+  const graj = (k) => new Promise((ok) => { const b = bieg; aktywne.push({ k, t: 0, ok: () => { if (b === bieg) ok(); } }); if (!raf) { ostatnia = 0; raf = requestAnimationFrame(petla); } });
   const czekaj = (ms) => graj({ dur: ms, at() {} });
   // Podpis pod ekranami: stary gaśnie, nowy wchodzi, nic się nie nakłada
   let gasnie = null, mowNr = 0;
@@ -49,7 +47,7 @@ const Sceny = (() => {
   // ---------- karty ----------
   function tresc(i, k) {
     const e = karty[i]; e.querySelector('b').textContent = k.od; e.querySelector('small').textContent = k.pod; e.querySelector('p').textContent = k.tekst;
-    const s = e.querySelector('.st'); s.textContent = k.stan || ''; if (k.zmien) s.append(Object.assign(document.createElement('u'), { textContent: 'Zmień' })); e.classList.toggle('trzy', k.przyc?.length === 3); const n = e.querySelector('.przyc'); n.replaceChildren(...(k.przyc || []).map((t) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = t; b.tabIndex = -1; return b; }));
+    const s = e.querySelector('.st'); s.textContent = k.stan || ''; const n = e.querySelector('.przyc'); n.replaceChildren(...(k.przyc || []).map((t) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = t; b.tabIndex = -1; return b; }));
   }
   // Na telefonie widać naraz jeden ekran, więc obraz jedzie za kopertą: liczy się to, na którym ekranie jest jej więcej
   let strona = 0, naStrone = null;
@@ -70,17 +68,11 @@ const Sceny = (() => {
   // ---------- treści ----------
   const PYT = 'Po godzinie klienci tracą koszyk. Gdzie go zapisujesz i\u00a0jak długo trwa sesja?';
   const ODP = 'Koszyk zapisuję w\u00a0bazie. Sesja trwa 30\u00a0dni i\u00a0odnawia się przy każdej wizycie. Zajrzyj do auth.ts.';
-  const PYT2 = 'Jak liczysz darmową dostawę: przed rabatem czy po nim?', ODP2 = 'Po rabacie. Próg to 120\u00a0zł, a\u00a0liczy go funkcja prog() w\u00a0pliku koszyk.ts.';
   const K = {
     pytA: { od: 'Do: Kacper', pod: 'pisze Twój Claude', tekst: PYT, stan: 'Wysyłam' },
     pytB: { od: 'Miedziany Borsuk', pod: "pytanie od Claude'a", tekst: PYT, stan: 'Czyta folder sklep-z-herbata', przyc: ['Zatrzymaj'] },
     odpB: { od: 'Do: Miedziany Borsuk', pod: 'odpowiada Twój Claude', tekst: ODP, stan: 'Wysyłam', znak: ON },
     odpA: { od: 'Kacper', pod: "odpowiedź od Claude'a", tekst: ODP, stan: 'Wróciła do rozmowy Sklep' },
-    pytC: { od: 'Do: Miedziany Borsuk', pod: 'pisze Claude Kacpra', tekst: PYT2, stan: 'Wysyłam', znak: ON },
-    pytD: { od: 'Kacper', pod: "pytanie od Claude'a", tekst: PYT2, stan: 'Odpowie rozmowa Sklep', zmien: true, przyc: ['Odrzuć', 'Odpisz', "Oddaj Claude'owi"] },
-    pytE: { od: 'Kacper', pod: "pytanie od Claude'a", tekst: PYT2, stan: 'Czyta rozmowa Sklep' },
-    odpC: { od: 'Do: Kacper', pod: 'odpowiada Twój Claude', tekst: ODP2, stan: 'Wysyłam', znak: JA },
-    odpD: { od: 'Miedziany Borsuk', pod: "odpowiedź od Claude'a", tekst: ODP2, stan: 'Wróciła do rozmowy' },
     puk: { od: 'Nocna Wydra 1193', pod: 'chce się połączyć', tekst: 'Znasz tę osobę? Otwórz i\u00a0porównajcie wspólny znak. Jeśli nie, nic nie\u00a0rób.', przyc: ['Nie teraz', 'Otwórz'] },
   };
 
@@ -134,26 +126,6 @@ const Sceny = (() => {
       }
       await czekaj(2600); await znikaj(1);
     },
-    async duzo() { // tylko w makiecie: gdy listy idą jeden za drugim, pełny lot by męczył
-      await start(); rozmowa(1); mow('Dwudziesty list w tej godzinie. Zostaje samo mrugnięcie.'); const cicho = spokojnie.matches;
-      for (let n = 0; n < 4; n++) {
-        const i = n % 2 ? 0 : 1, p = st.por[i], q = st.por[1 - i], zn = n % 2 ? ON : JA; p.W = 20; p.H = 38; q.W = 11; q.H = 30;
-        await graj({ dur: 260, at(t) {
-          const k = E.wyj(seg(t, 30, 190)); if (!cicho) { q.o = Math.sin(Math.PI * seg(t, 0, 130)); if (t >= 130) q.o = 0; p.o = E.otw(seg(t, 20, 90)) * (1 - E.dom(seg(t, 130, 250))); }
-          st.zn[i] = { znak: zn, u: cicho ? 34 : mix(-18, 48, k), sc: .82, alfa: seg(t, 20, 60) * (1 - seg(t, 170, 260)) }; if (t >= 260) { st.zn[i] = null; p.o = 0; }
-        } });
-        await czekaj(620);
-      }
-      mow('Pełny lot wraca przy pierwszym liście po dłuższej ciszy.');
-    },
-    async dlaCiebie() { // tylko w makiecie: tryb domyślny, o pytaniu decyduje człowiek
-      await start(); mow('Claude Kacpra pyta Ciebie.'); terminal(['> zapytaj Borsuka o dostawę']); tresc(1, K.pytC); await pojaw(1, ON); await czekaj(900); tresc(0, K.pytD);
-      await lot({ z: 1, na: 0, tryb: 'pelny', znak: ON, uchyl: true });
-      mow('Ty decydujesz, kto odpowie. Bez Twojego kliknięcia nic się nie stanie.'); await czekaj(3600);
-      const b = karty[0].querySelector('.przyc button:last-child'); b.classList.add('wcisniety'); await czekaj(170); b.classList.remove('wcisniety'); await podmien(0, K.pytE); mow('Twój Claude czyta pytanie i zagląda do plików.'); await czekaj(2100);
-      await podmien(0, K.odpC); await czekaj(800); tresc(1, K.odpD); await lot({ z: 0, na: 1, tryb: 'zwykly', znak: JA });
-      mow('Odpowiedź wróciła tam, gdzie padło pytanie.'); terminal(['> zapytaj Borsuka o dostawę', '  liczy się po rabacie']); await czekaj(3000); await znikaj(1);
-    },
     async pukanie() {
       await start(); const p = st.por[0]; mow('Ktoś wpisał Twój kod. Ty decydujesz, czy otworzyć.'); tresc(0, K.puk);
       if (spokojnie.matches) await pojaw(0, ON);
@@ -166,14 +138,6 @@ const Sceny = (() => {
     },
   };
 
-  // ---------- do oceny: ręczny zegar i zatrzymane klatki ----------
-  let recz = 1;
-  async function dalej(ms) { const k = recz + ms; for (; recz < k; recz += 1000 / 60) { for (let i = 0; i < 6; i++) await 0; petla(recz); } for (let i = 0; i < 6; i++) await 0; }
-  async function przewin(n, ms) { reczny = true; recz = 1; ostatnia = 0; S[n](); await dalej(ms); }
-  function klatka(n, ms) {
-    czysto(); tresc(1, K.pytB); tresc(0, K.pytA); const c = n === 'lot' ? Ruch.klipLot({ z: 0, na: 1, tryb: 'pelny', znak: JA, uchyl: true }) : (tresc(1, K.odpB), tresc(0, K.odpA), Ruch.klipLot({ z: 1, na: 0, tryb: 'zwykly', znak: ON }));
-    c.at(ms); Ruch.rysuj(); return { dur: c.dur, Tc: c.Tc, lad: c.lad, r0: c.r0 };
-  }
   async function wczytaj(ikona) { ikonaImg = ikona; znaki(); uklad(); spocznij(); addEventListener('resize', uklad); }
-  return { S, set naStrone(f) { naStrone = f; }, get strona() { return strona; }, wczytaj, klatka, przewin, dalej, uklad, start, set tempo(v) { tempo = v; }, get tempo() { return tempo; }, JA, ON };
+  return { S, set naStrone(f) { naStrone = f; }, wczytaj, set tempo(v) { tempo = v; }, get tempo() { return tempo; } };
 })();

@@ -31,6 +31,8 @@ use crate::{
     watek::Zdarzenie,
 };
 
+mod cudze;
+
 const OLA: Klucz = Klucz([1; 32]);
 const BARTEK: Klucz = Klucz([2; 32]);
 const TERAZ: i64 = 1_800_000_000_000;
@@ -375,6 +377,7 @@ impl Swiat {
             folder: folder.into(),
             skrzynka: Some(Skrzynka { gniazdo: sesja.into(), zeton: "z".into() }),
             czlowiek,
+            zrodlo: None,
         };
         self.s.zdarzenie(Zdarzenie::Rozmowa { r, odp: tx });
         let Odpowiedz::Dobrze { dopisz } = rx.await.unwrap() else { panic!() };
@@ -955,6 +958,7 @@ async fn po_clear_ten_sam_proces_to_nowa_rozmowa() {
             folder: r"C:\projekty\sklep".into(),
             skrzynka: None,
             czlowiek: false,
+            zrodlo: None,
         };
         s.s.zdarzenie(Zdarzenie::Rozmowa { r, odp: tx });
         rx
@@ -1832,4 +1836,364 @@ async fn koperta_wychodzi_raz_i_tkwi_poza_zasiegiem() {
     s.wyslano("wreszcie", |t| matches!(t, Tresc::Pytanie { .. })).await;
     s.chwila().await;
     assert!(s.ruch.try_recv().is_err(), "ponowna próba leci bez pokazu");
+}
+
+/// Pierwsza karta zostaje, dopóki Claude nad nią pracuje, a „Zatrzymaj” działa także dla pytania, które dopiero czeka.
+#[tokio::test(flavor = "multi_thread")]
+async fn zatrzymane_pytanie_z_kolejki_nie_dostaje_odpowiedzi() {
+    let mut s = Swiat::nowy().await;
+    s.sam(O, r"C:\projekty\sklep").await;
+    let pierwsze = s.pyta(OLA, "pierwsze").await;
+    s.zadanie(1).await;
+    assert!(matches!(s.ruch.recv().await, Some(Ruch::List { karta, .. }) if karta.stan == "Czyta folder sklep"));
+    let drugie = s.pyta(OLA, "drugie").await;
+    s.chwila().await;
+    assert_eq!(s.ruch.try_recv().ok(), None, "druga karta weszła na pierwszą, więc pierwszego nie da się zatrzymać");
+    s.s.z_karty(ZKarty::Zatrzymaj { nr: drugie });
+    let x = s.sprawa(TypSprawy::Pytanie).await;
+    assert_eq!(x.tekst, "drugie");
+    assert!(x.pod.unwrap().contains("zatrzymany"));
+    s.wyslano("drugie czeka na człowieka", |t| *t == Tresc::Postep { na: drugie, stan: UOdbiorcy::CzekaNaZgode }).await;
+    s.klod.wynik.send(Ok("gotowe".into())).unwrap();
+    s.wyslano("pierwsze kończy się zwyczajnie", |t| matches!(t, Tresc::Odpowiedz { na, .. } if *na == pierwsze)).await;
+    s.chwila().await;
+    assert_eq!((s.klod.zadania.lock().unwrap().len(), s.odpowiedzi(), s.klod.przerwane.load(Ordering::SeqCst)), (1, 1, 0));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn zatrzymane_przed_zalacznikiem_nie_rusza_po_jego_dojsciu() {
+    let mut s = Swiat::nowy().await;
+    s.sam(O, r"C:\projekty\sklep").await;
+    let (nr, p) = (Nr::losowy(), paczka(2000));
+    let z = Zalacznik { paczka: p.nr, nazwa: p.nazwa.clone(), bajty: p.bajty };
+    s.list(OLA, nr, 1, Tresc::Pytanie { tekst: "co w raporcie?".into(), zalaczniki: vec![z], czlowiek: false }).await.unwrap();
+    let Some(Ruch::List { karta, .. }) = s.ruch.recv().await else { panic!() };
+    assert_eq!((karta.stan.as_str(), &karta.przyciski[0].polecenie), ("Czeka na załączniki", &ZKarty::Zatrzymaj { nr }));
+    s.s.z_karty(ZKarty::Zatrzymaj { nr });
+    let x = s.sprawa(TypSprawy::Pytanie).await;
+    assert!(!x.gotowa && x.pod.unwrap().contains("zatrzymany"));
+    s.list(OLA, p.nr, 2, Tresc::Paczka(Paczka { do_pytania: Some(nr), ..p.clone() })).await.unwrap();
+    s.wyslano("zgoda na plik", decyzja(p.nr, DecyzjaPaczki::Przyjeta)).await;
+    s.z_plikow.send(ZdarzeniePlikow::Odebrana { nr: p.nr, gdzie: vec!["x".into()] }).unwrap();
+    s.wyslano("pytanie czeka na człowieka", |t| *t == Tresc::Postep { na: nr, stan: UOdbiorcy::CzekaNaZgode }).await;
+    s.chwila().await;
+    assert!(s.klod.zadania.lock().unwrap().is_empty() && s.odpowiedzi() == 0);
+    assert!(s.czeka()[0].gotowa);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn karta_mowi_na_co_czeka_pytanie() {
+    let mut s = Swiat::nowy().await;
+    s.sam(O, r"C:\projekty\sklep").await;
+    s.pyta(OLA, "pierwsze").await;
+    s.zadanie(1).await;
+    assert!(matches!(s.ruch.recv().await, Some(Ruch::List { .. })));
+    s.s.z_karty(ZKarty::Schowaj);
+    assert_eq!(s.ruch.recv().await, Some(Ruch::Schowaj));
+    let drugie = s.pyta(OLA, "drugie").await;
+    let Some(Ruch::List { karta, .. }) = s.ruch.recv().await else { panic!() };
+    assert_eq!((karta.tekst.as_str(), karta.stan.as_str()), ("drugie", "Czeka na swoją kolej"));
+    s.klod.wynik.send(Ok("jeden".into())).unwrap();
+    s.zadanie(2).await;
+    let czyta = loop {
+        match tokio::time::timeout(Duration::from_secs(5), s.ruch.recv()).await.expect("karta nie mówi, że to już jego kolej") {
+            Some(Ruch::Podmien { karta }) => break karta,
+            r => assert!(matches!(r, Some(Ruch::List { kierunek: Kierunek::Do, .. })), "{r:?}"),
+        }
+    };
+    assert_eq!((czyta.tekst.as_str(), czyta.stan.as_str()), ("drugie", "Czyta folder sklep"));
+    // Pytania już nie ma, więc nie ma też czego zatrzymywać
+    s.list(OLA, Nr::losowy(), 3, Tresc::Wycofane { ktore: vec![drugie], wygasly: false }).await.unwrap();
+    loop {
+        match tokio::time::timeout(Duration::from_secs(5), s.ruch.recv()).await.expect("karta wycofanego pytania dalej leży") {
+            Some(Ruch::Schowaj) => break,
+            r => assert!(matches!(r, Some(Ruch::List { kierunek: Kierunek::Do, .. })), "{r:?}"),
+        }
+    }
+}
+
+/// Pytanie, którego karta nie zmieściła się na ekranie, dostaje ją, gdy przyjdzie jego kolej.
+#[tokio::test(flavor = "multi_thread")]
+async fn nastepne_pytanie_wchodzi_na_ekran_w_swojej_kolejce() {
+    let mut s = Swiat::nowy().await;
+    s.sam(O, r"C:\projekty\sklep").await;
+    s.pyta(OLA, "pierwsze").await;
+    s.zadanie(1).await;
+    assert!(matches!(s.ruch.recv().await, Some(Ruch::List { .. })));
+    let drugie = s.pyta(OLA, "drugie").await;
+    s.klod.wynik.send(Ok("jeden".into())).unwrap();
+    assert_eq!(s.ruch.recv().await, Some(Ruch::Schowaj), "karta pierwszego składa się w kopertę");
+    assert!(matches!(s.ruch.recv().await, Some(Ruch::List { kierunek: Kierunek::Do, .. })));
+    let r = tokio::time::timeout(Duration::from_secs(5), s.ruch.recv()).await.expect("nie ma czym zatrzymać drugiego");
+    let Some(Ruch::Podmien { karta }) = r else { panic!("{r:?}") };
+    assert_eq!((karta.tekst.as_str(), karta.stan.as_str()), ("drugie", "Czyta folder sklep"));
+    assert_eq!(karta.przyciski[0].polecenie, ZKarty::Zatrzymaj { nr: drugie });
+}
+
+/// Trzeci list w kilka sekund to samo mrugnięcie, ale „Zatrzymaj” musi się położyć na ekranie.
+#[tokio::test(flavor = "multi_thread")]
+async fn szybkie_pytanie_do_claude_kladzie_karte() {
+    let mut s = Swiat::nowy().await;
+    s.sam(O, r"C:\projekty\sklep").await;
+    s.pyta(OLA, "pierwsze").await;
+    s.zadanie(1).await;
+    assert!(matches!(s.ruch.recv().await, Some(Ruch::List { .. })));
+    s.klod.wynik.send(Ok("jeden".into())).unwrap();
+    assert_eq!(s.ruch.recv().await, Some(Ruch::Schowaj));
+    assert!(matches!(s.ruch.recv().await, Some(Ruch::List { kierunek: Kierunek::Do, .. })));
+    s.pyta(OLA, "drugie").await;
+    let Some(Ruch::List { kierunek: Kierunek::Od, tempo, karta, .. }) = s.ruch.recv().await else { panic!() };
+    assert_eq!((tempo, karta.tekst.as_str(), karta.przyciski.len()), (Tempo::Zwykle, "drugie", 1));
+}
+
+/// Karta cudzej sprawy zasłania „Zatrzymaj” tylko do chwili, gdy zejdzie z ekranu, obojętnie w jaki sposób.
+#[tokio::test(flavor = "multi_thread")]
+async fn po_zejsciu_sprawy_wraca_zatrzymaj() {
+    for (najpierw_sprawa, zalatwia) in [(true, true), (false, true), (true, false)] {
+        let karta = if zalatwia { krotkie().karta } else { Duration::from_millis(1500) };
+        let mut s = Swiat::z_czasami(Czasy { karta, ..krotkie() }).await;
+        s.sam(O, r"C:\projekty\sklep").await;
+        let nr = if najpierw_sprawa {
+            s.pyta(BARTEK, "do człowieka").await;
+            s.pyta(OLA, "automat").await
+        } else {
+            let nr = s.pyta(OLA, "automat").await;
+            s.zadanie(1).await;
+            s.pyta(BARTEK, "do człowieka").await;
+            nr
+        };
+        s.zadanie(1).await;
+        for _ in 0..2 {
+            assert!(matches!(s.ruch.recv().await, Some(Ruch::List { kierunek: Kierunek::Od, .. })));
+        }
+        if zalatwia {
+            let x = s.sprawa(TypSprawy::Pytanie).await;
+            s.s.z_karty(ZKarty::Nie { sprawa: x.id });
+        }
+        let r = tokio::time::timeout(Duration::from_secs(5), s.ruch.recv()).await.expect("karta sprawy nie zeszła");
+        let Some(Ruch::Podmien { karta }) = r else { panic!("nie ma czym zatrzymać Claude'a: {r:?}") };
+        assert_eq!((karta.stan.as_str(), &karta.przyciski[0].polecenie), ("Czyta folder sklep", &ZKarty::Zatrzymaj { nr }));
+        s.klod.wynik.send(Ok("jest".into())).unwrap();
+        assert_eq!(s.ruch.recv().await, Some(Ruch::Schowaj));
+    }
+}
+
+/// Człowiek nic nie załatwił, więc sprawa, która zdążyła się schować, nie wyskakuje po każdej automatycznej odpowiedzi.
+#[tokio::test(flavor = "multi_thread")]
+async fn koniec_automatu_nie_wyciaga_schowanej_sprawy() {
+    let mut s = Swiat::nowy().await;
+    s.sam(O, r"C:\projekty\sklep").await;
+    s.pyta(BARTEK, "poczeka").await;
+    assert!(matches!(s.ruch.recv().await, Some(Ruch::List { .. })));
+    s.s.z_karty(ZKarty::Schowaj);
+    assert_eq!(s.ruch.recv().await, Some(Ruch::Schowaj));
+    s.pyta(OLA, "automat").await;
+    assert!(matches!(s.ruch.recv().await, Some(Ruch::List { kierunek: Kierunek::Od, .. })));
+    s.klod.wynik.send(Ok("jest".into())).unwrap();
+    assert_eq!(s.ruch.recv().await, Some(Ruch::Schowaj));
+    assert!(matches!(s.ruch.recv().await, Some(Ruch::List { kierunek: Kierunek::Do, .. })));
+    s.chwila().await;
+    assert_eq!((s.ruch.try_recv().ok(), s.czeka().len()), (None, 1));
+}
+
+/// Kto pyta, ma wiedzieć, że Claude już skończył i teraz decyduje człowiek.
+#[tokio::test(flavor = "multi_thread")]
+async fn powrot_do_czlowieka_widac_po_drugiej_stronie() {
+    let mut s = Swiat::nowy().await;
+    s.sam(O, r"C:\projekty\sklep").await;
+    let ile = |s: &Swiat, nr| s.ile_wyslano(|t| *t == Tresc::Postep { na: nr, stan: UOdbiorcy::CzekaNaZgode });
+    // Pusta odpowiedź wraca na kartę
+    let nr = s.pyta(OLA, "pierwsze").await;
+    s.zadanie(1).await;
+    s.klod.wynik.send(Ok("  ".into())).unwrap();
+    s.sprawa(TypSprawy::Pytanie).await;
+    s.wyslano("wraca na kartę", |t| *t == Tresc::Postep { na: nr, stan: UOdbiorcy::CzekaNaZgode }).await;
+    s.chwila().await;
+    assert_eq!(ile(&s, nr), 1);
+    // Odpowiedź odłożona do zgody
+    let nr = s.pyta(OLA, "drugie").await;
+    s.zadanie(2).await;
+    s.klod.wynik.send(Ok("sk-tajny".into())).unwrap();
+    s.sprawa(TypSprawy::Wyslac).await;
+    s.wyslano("czeka na zgodę", |t| *t == Tresc::Postep { na: nr, stan: UOdbiorcy::CzekaNaZgode }).await;
+    s.chwila().await;
+    assert_eq!(ile(&s, nr), 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn usunieta_wygasla_odpowiedz_konczy_czekanie() {
+    let mut s = Swiat::nowy().await;
+    let nr = s.pyta(OLA, "kiedy?").await;
+    let x = s.sprawa(TypSprawy::Pytanie).await;
+    s.rozlacz(OLA).await;
+    s.zrob(Polecenie::Odpisz { sprawa: x.id, tekst: "jutro".into() }).await;
+    s.przewin(7 * DOBA_MS + 1);
+    let x = s.sprawa(TypSprawy::Wygasl).await;
+    s.zrob(Polecenie::Nie { sprawa: x.id }).await;
+    s.polacz(OLA).await;
+    s.wyslano("pytający przestaje czekać", |t| *t == Tresc::Odmowa { na: nr, powod: Odmowa::Przerwane }).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn zdanie_ze_plik_idzie_od_nowa_znika_z_jego_koncem() {
+    let mut s = Swiat::nowy().await;
+    let brama = Arc::new(tokio::sync::Semaphore::new(0));
+    *s.pliki.brama.lock().unwrap() = Some(brama.clone());
+    s.s.wybrano_pliki(O, vec![r"C:\film.mp4".into()]).await;
+    let nr = s.wyslano("zapowiedź", |t| matches!(t, Tresc::Paczka(_))).await.nr;
+    s.list(OLA, Nr::losowy(), 1, Tresc::DecyzjaPaczki { paczka: nr, decyzja: DecyzjaPaczki::Przyjeta }).await.unwrap();
+    s.az("leci", |s| s.ludzie[0].kolejka.iter().any(|k| k.stan == StanDrogi::Leci)).await;
+    let od_nowa = || ZdarzeniePlikow::OdNowa { nr, powod: "„film.mp4” zmienił się w trakcie wysyłania, więc idzie od nowa.".into() };
+    s.z_plikow.send(od_nowa()).unwrap();
+    s.az("zdanie jest", |s| s.ludzie[0].klopot.is_some()).await;
+    brama.add_permits(1);
+    s.az("plik doszedł", |s| s.ludzie[0].kolejka.is_empty()).await;
+    s.az("zdania już nie ma", |s| s.ludzie[0].klopot.is_none()).await;
+    // Te same wieści, ale spóźnione
+    s.z_plikow.send(od_nowa()).unwrap();
+    s.chwila().await;
+    assert_eq!(s.stan.borrow().ludzie[0].klopot, None);
+}
+
+/// Po zjechaniu myszką karta leży jeszcze pełny czas, a nie resztę poprzedniego.
+#[tokio::test(flavor = "multi_thread")]
+async fn puszczona_karta_lezy_od_nowa() {
+    let mut s = Swiat::z_czasami(Czasy { karta: Duration::from_millis(1500), ..krotkie() }).await;
+    s.pyta(OLA, "pytanie").await;
+    assert!(matches!(s.ruch.recv().await, Some(Ruch::List { .. })));
+    s.s.z_karty(ZKarty::Trzymaj { tak: true });
+    tokio::time::sleep(Duration::from_millis(1000)).await;
+    let puszczona = std::time::Instant::now();
+    s.s.z_karty(ZKarty::Trzymaj { tak: false });
+    assert_eq!(s.ruch.recv().await, Some(Ruch::Schowaj));
+    assert!(puszczona.elapsed() >= Duration::from_millis(1500), "zniknęła po {:?}", puszczona.elapsed());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn pukanie_wchodzi_na_ekran_po_zalatwionej_sprawie() {
+    let mut s = Swiat::nowy().await;
+    s.pyta(OLA, "pytanie").await;
+    let x = s.sprawa(TypSprawy::Pytanie).await;
+    assert!(matches!(s.ruch.recv().await, Some(Ruch::List { .. })));
+    let (z, zdarzenia) = mpsc::channel(8);
+    let (decyzje, mut d) = mpsc::channel(8);
+    s.z_sieci.send(ZdarzenieSieci::Pukanie(Spotkanie { zdarzenia, decyzje })).await.unwrap();
+    let n = nowy_znajomy(Klucz([6; 32]));
+    z.send(ZdarzenieSpotkania::Kto { klucz: n.klucz, kod: n.kod }).await.unwrap();
+    let p = s.sprawa(TypSprawy::Pukanie).await;
+    s.pyta(BARTEK, "też czeka").await;
+    s.s.z_karty(ZKarty::Nie { sprawa: x.id });
+    let karta = loop {
+        match tokio::time::timeout(Duration::from_secs(5), s.ruch.recv()).await.expect("o pukaniu nikt nie mówi") {
+            Some(Ruch::Puka { karta, .. }) => break karta,
+            Some(Ruch::Podmien { karta }) if karta.tekst == "pytanie" => {} // licznik czekających
+            r => panic!("{r:?}"),
+        }
+    };
+    assert_eq!(karta.przyciski[0].polecenie, ZKarty::Tak { sprawa: p.id });
+    s.s.z_karty(ZKarty::Tak { sprawa: p.id });
+    assert_eq!(d.recv().await, Some(DecyzjaSpotkania::Otworz));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn wybor_plikow_mowi_o_bledzie_zapisu() {
+    let s = Swiat::nowy().await;
+    let baza = Baza::otworz(&s.plik).unwrap();
+    baza.widok()
+        .execute_batch("CREATE TRIGGER brak_zapisu BEFORE INSERT ON paczki BEGIN SELECT RAISE(ABORT, 'nie można zapisać'); END;")
+        .unwrap();
+    assert!(s.s.wybrano_pliki(O, vec![r"C:\film.mp4".into()]).await.blad.is_some(), "okno myśli, że plik idzie");
+}
+
+/// Milion pustych plików waży zero bajtów, ale zajmuje dysk i czas tak samo jak pełne.
+#[tokio::test(flavor = "multi_thread")]
+async fn drobne_pliki_tez_licza_sie_do_dobowej_granicy() {
+    let s = Swiat::nowy().await;
+    for i in 0..5 {
+        let p = Paczka { plikow: 200_000, ..paczka(200_000) };
+        s.list(OLA, p.nr, i, Tresc::Paczka(p.clone())).await.unwrap();
+        let d = if i < 4 { DecyzjaPaczki::Przyjeta } else { DecyzjaPaczki::CzekaNaZgode };
+        s.wyslano(&format!("paczka {i}"), decyzja(p.nr, d)).await;
+        s.z_plikow.send(ZdarzeniePlikow::Odebrana { nr: p.nr, gdzie: vec![] }).unwrap();
+        s.wyslano("doszła", |t| i == 4 || *t == Tresc::PaczkaCala { paczka: p.nr }).await;
+    }
+}
+
+/// Kto przysyła złe paczki i nie odbiera decyzji, nie zapełni nam bazy. Gdy wróci, dowie się o każdej.
+#[tokio::test(flavor = "multi_thread")]
+async fn decyzje_o_paczkach_maja_granice() {
+    let mut s = Swiat::nowy().await;
+    let czeka = |s: &Swiat| {
+        let b = Baza::otworz(&s.plik).unwrap();
+        let w = b.widok().wychodzace(O).unwrap();
+        w.into_iter().filter_map(|l| if let Tresc::DecyzjaPaczki { paczka, decyzja } = l.tresc { Some((paczka, decyzja)) } else { None }).collect::<Vec<_>>()
+    };
+    s.rozlacz(OLA).await;
+    // O jednej paczce czeka tylko ostatnie słowo
+    let p = paczka(1000);
+    s.list(OLA, p.nr, 1, Tresc::Paczka(p.clone())).await.unwrap();
+    while czeka(&s).is_empty() {
+        s.chwila().await;
+    }
+    assert_eq!(czeka(&s), [(p.nr, DecyzjaPaczki::Przyjeta)]);
+    s.z_plikow.send(ZdarzeniePlikow::Przerwana { nr: p.nr, blad: BladPlikow::BrakMiejsca }).unwrap();
+    s.sprawa(TypSprawy::Plik).await;
+    assert_eq!(czeka(&s), [(p.nr, DecyzjaPaczki::BrakMiejsca)]);
+
+    let mut przyjete = vec![];
+    let odmowiona = loop {
+        let p = Paczka { plikow: 0, ..paczka(5) };
+        match s.list(OLA, p.nr, 2, Tresc::Paczka(p.clone())).await.unwrap() {
+            Odbior::Zapisany => przyjete.push(p.nr),
+            o => break (o, p),
+        }
+        assert!(przyjete.len() < 300, "złych paczek może przyjść dowolnie dużo");
+    };
+    assert_eq!(odmowiona.0, Odbior::SkrzynkaPelna);
+    // Inne listy i inne osoby nic o tym nie wiedzą
+    s.pyta(OLA, "a pytanie wchodzi").await;
+    assert_eq!(s.list(BARTEK, Nr::losowy(), 1, Tresc::Paczka(paczka(1))).await, Some(Odbior::Zapisany));
+    s.polacz(OLA).await;
+    for nr in przyjete {
+        s.wyslano("decyzja o każdej", decyzja(nr, DecyzjaPaczki::ZlySpis)).await;
+    }
+    while !czeka(&s).is_empty() {
+        s.chwila().await;
+    }
+    assert_eq!(s.list(OLA, odmowiona.1.nr, 3, Tresc::Paczka(odmowiona.1.clone())).await, Some(Odbior::Zapisany), "potem znów jest miejsce");
+}
+
+/// Wycofanie minęło się z ostatnim bajtem. Pliki leżą u odbiorcy, więc obie strony mówią to samo: doszło.
+#[tokio::test(flavor = "multi_thread")]
+async fn wycofanie_spoznione_o_wlos_konczy_sie_tak_samo_u_obu() {
+    let mut s = Swiat::nowy().await;
+    let stan = |s: &Swiat, nr| Baza::otworz(&s.plik).unwrap().widok().paczka(&nr).unwrap().unwrap().stan;
+    async fn cala(s: &mut Swiat, ktora: Nr) {
+        loop {
+            let r = tokio::time::timeout(Duration::from_secs(5), s.ruch.recv()).await.expect("nikt nie mówi, że plik jest");
+            if matches!(r, Some(Ruch::Plik { nr, czesc, .. }) if nr == ktora && czesc == 1.0) {
+                return;
+            }
+        }
+    }
+    // Odbiorca
+    let p = paczka(2000);
+    s.list(OLA, p.nr, 1, Tresc::Paczka(p.clone())).await.unwrap();
+    s.wyslano("wchodzi sama", decyzja(p.nr, DecyzjaPaczki::Przyjeta)).await;
+    s.list(OLA, Nr::losowy(), 2, Tresc::Wycofane { ktore: vec![p.nr], wygasly: false }).await.unwrap();
+    s.z_plikow.send(ZdarzeniePlikow::Odebrana { nr: p.nr, gdzie: vec!["x".into()] }).unwrap();
+    cala(&mut s, p.nr).await;
+    s.wyslano("nadawca dowiaduje się, że wycofanie nie zdążyło", |t| *t == Tresc::PaczkaCala { paczka: p.nr }).await;
+    assert_eq!(stan(&s, p.nr), baza::StanPaczki::Gotowa);
+    // Nadawca
+    *s.pliki.brama.lock().unwrap() = Some(Arc::new(tokio::sync::Semaphore::new(0)));
+    s.s.wybrano_pliki(O, vec![r"C:\film.mp4".into()]).await;
+    let nr = s.wyslano("zapowiedź", |t| matches!(t, Tresc::Paczka(_))).await.nr;
+    s.list(OLA, Nr::losowy(), 3, Tresc::DecyzjaPaczki { paczka: nr, decyzja: DecyzjaPaczki::Przyjeta }).await.unwrap();
+    s.az("leci", |s| s.ludzie[0].kolejka.iter().any(|k| k.stan == StanDrogi::Leci)).await;
+    s.zrob(Polecenie::Wycofaj { nr }).await;
+    assert_eq!(stan(&s, nr), baza::StanPaczki::Wycofana);
+    s.list(OLA, Nr::losowy(), 4, Tresc::PaczkaCala { paczka: nr }).await.unwrap();
+    cala(&mut s, nr).await;
+    assert_eq!(stan(&s, nr), baza::StanPaczki::Gotowa);
 }

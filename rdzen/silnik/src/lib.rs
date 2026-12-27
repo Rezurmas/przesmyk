@@ -31,7 +31,6 @@ pub use granice::KOD_SMIERCI;
 use std::{path::PathBuf, sync::Arc, time::Duration};
 
 use anyhow::Result;
-use async_trait::async_trait;
 use baza::Baza;
 use bytes::Bytes;
 use tokio::sync::{mpsc, oneshot, watch};
@@ -39,7 +38,7 @@ use wspolne::{
     DOBA_MS, Klucz,
     kod::Kod,
     okno::{Polecenie, Ruch, StanOkna, Wynik, ZKarty},
-    styki::{Klod, Odbiorca, Pliki, Siec, Strumien, ZdarzeniePlikow, ZdarzenieSieci},
+    styki::{Klod, Pliki, Siec, ZdarzeniePlikow, ZdarzenieSieci},
 };
 
 use watek::Zdarzenie;
@@ -138,7 +137,7 @@ impl Silnik {
         self.zapytaj(|odp| Zdarzenie::Polecenie { p, odp }).await.unwrap_or_default()
     }
     pub fn z_karty(&self, p: ZKarty) {
-        self.podaj(Zdarzenie::ZKarty(p));
+        self.zdarzenie(Zdarzenie::ZKarty(p));
     }
     /// Człowiek wybrał folder w systemowym oknie. Bez osoby: dla kogoś, kogo właśnie poznaje.
     pub async fn wybrano_folder(&self, osoba: Option<i64>, folder: PathBuf) -> Wynik {
@@ -147,21 +146,25 @@ impl Silnik {
     pub async fn wybrano_pliki(&self, osoba: i64, sciezki: Vec<PathBuf>) -> Wynik {
         self.zapytaj(|odp| Zdarzenie::WybranoPliki { osoba, sciezki, odp }).await.unwrap_or_default()
     }
+    /// List z sieci. Oddaje potwierdzenie, a `None`, gdy nadawca ma nie dostać żadnej odpowiedzi.
+    pub async fn list(&self, od: Klucz, tresc: Bytes) -> Option<Bytes> {
+        self.zapytaj(|odp| Zdarzenie::ListZSieci { od, tresc, odp }).await.flatten()
+    }
     /// Komputer się obudził.
     pub fn obudzony(&self) {
-        self.podaj(Zdarzenie::Obudzony);
+        self.zdarzenie(Zdarzenie::Obudzony);
     }
     /// Kończy porządnie: przerywa zadania i czeka na zapis tego, co w trakcie.
     pub async fn zakoncz(&self) {
         self.zapytaj(Zdarzenie::Zakoncz).await;
     }
 
-    fn podaj(&self, z: Zdarzenie) {
+    fn zdarzenie(&self, z: Zdarzenie) {
         let _ = self.0.send(z); // silnik już się skończył, więc nie ma komu
     }
     async fn zapytaj<T>(&self, z: impl FnOnce(oneshot::Sender<T>) -> Zdarzenie) -> Option<T> {
         let (tx, rx) = oneshot::channel();
-        self.podaj(z(tx));
+        self.zdarzenie(z(tx));
         rx.await.ok()
     }
 }
@@ -177,13 +180,13 @@ impl Rozruch {
         let u = self.uchwyt.clone();
         tokio::spawn(async move {
             while let Some(z) = z_sieci.recv().await {
-                u.podaj(Zdarzenie::Siec(z));
+                u.zdarzenie(Zdarzenie::Siec(z));
             }
         });
         let u = self.uchwyt.clone();
         tokio::spawn(async move {
             while let Some(z) = z_plikow.recv().await {
-                u.podaj(Zdarzenie::Pliki(z));
+                u.zdarzenie(Zdarzenie::Pliki(z));
             }
         });
         watek::uruchom(self.konfig, self.baza, czesci, self.uchwyt, self.kolejka)
@@ -191,13 +194,3 @@ impl Rozruch {
 }
 
 pub use potok::uruchom as potok;
-
-#[async_trait]
-impl Odbiorca for Silnik {
-    async fn list(&self, od: Klucz, tresc: Bytes) -> Option<Bytes> {
-        self.zapytaj(|odp| Zdarzenie::ListZSieci { od, tresc, odp }).await.flatten()
-    }
-    async fn plik(&self, od: Klucz, s: Strumien) {
-        self.podaj(Zdarzenie::PlikZSieci { od, s });
-    }
-}

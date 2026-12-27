@@ -3,8 +3,23 @@
 /// Najdłuższa nazwa, jaką przyjmie Windows, w jednostkach UTF-16.
 const MAX: usize = 255;
 
+/// Eksplorator czyta takie pliki, gdy tylko pokaże folder, i potrafi przy tym połączyć się z cudzym serwerem.
+const SAME_SIE_CZYTAJA: [&str; 5] = [".lnk", ".url", ".scf", ".library-ms", ".searchconnector-ms"];
+
 /// Nazwa bezpieczna na dysku Windows. `None`: tak uczciwy program by jej nie zapisał, bo próbuje wyjść z folderu.
 pub fn czysta(n: &str) -> Option<String> {
+    let mut c = oczyszczona(n)?;
+    let mala = c.to_lowercase();
+    // Końcówka „.{CLSID}” robi z pliku albo folderu dowolny element Windows
+    let clsid = mala.rfind(".{").is_some_and(|i| mala.len() - i == 39 && mala.ends_with('}'));
+    if clsid || SAME_SIE_CZYTAJA.iter().any(|k| mala.ends_with(k)) {
+        c.push('_');
+    }
+    Some(skroc(&c, MAX))
+}
+
+/// Tyle robiła z nazwą wersja 0.1.1.
+pub fn oczyszczona(n: &str) -> Option<String> {
     if n.is_empty() || n == "." || n == ".." || n.contains(['/', '\\', '\0']) || n.encode_utf16().count() > MAX {
         return None;
     }
@@ -45,7 +60,8 @@ fn skroc(n: &str, ile: usize) -> String {
         return n.to_owned();
     }
     let (rdzen, koncowka) = rozdziel(n);
-    let koncowka = if dlugosc(koncowka) < ile { koncowka } else { "" };
+    // Końcówki, która się nie mieści, nie wolno po prostu odrzucić: z „a.lnk.bbb…” zostałoby samo „a.lnk”
+    let (rdzen, koncowka) = if dlugosc(koncowka) < ile { (rdzen, koncowka) } else { (n, "") };
     let mut rdzen = rdzen.to_owned();
     while dlugosc(&rdzen) + dlugosc(koncowka) > ile {
         rdzen.pop();
@@ -124,6 +140,16 @@ mod testy {
             ("console", "console"),
             ("faktura\u{202e}fdp.exe", "faktura_fdp.exe"),
             ("a\nb\u{7f}", "a_b_"),
+            ("strona.url", "strona.url_"),
+            ("Skrót.LNK", "Skrót.LNK_"),
+            (".scf", ".scf_"),
+            ("a.library-ms", "a.library-ms_"),
+            ("a.searchConnector-ms", "a.searchConnector-ms_"),
+            ("a.{20D04FE0-3AEA-1069-A2D8-08002B30309D}", "a.{20D04FE0-3AEA-1069-A2D8-08002B30309D}_"),
+            ("a.lnk. ", "a.lnk__"),
+            ("a.lnk.txt", "a.lnk.txt"),
+            ("lnk", "lnk"),
+            ("notatki.{szkic}", "notatki.{szkic}"),
         ] {
             assert_eq!(czysta(n).as_deref(), Some(ma_byc), "{n:?}");
         }
@@ -141,6 +167,11 @@ mod testy {
         assert_eq!(z.encode_utf16().count(), 255);
         assert!(z.ends_with("ż (2).pdf"));
         assert_eq!(czysta(&("con.".to_owned() + &"a".repeat(251))).unwrap().encode_utf16().count(), 255);
+        let skrot = czysta(&("ż".repeat(251) + ".lnk")).unwrap();
+        assert!(skrot.encode_utf16().count() == 255 && skrot.ends_with("ż.lnk_"));
+        // Skracanie nie może odsłonić końcówki, której przed chwilą nie było na końcu
+        let ukryty = "a.lnk.".to_owned() + &"b".repeat(249);
+        assert!(z_numerem(&czysta(&ukryty).unwrap(), 10).ends_with('b'));
     }
 
     #[test]

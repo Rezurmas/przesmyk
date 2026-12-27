@@ -1,7 +1,7 @@
 //! Co widać przy brzegu ekranu: przelot koperty i jedna karta naraz. Doręczenie listu nigdy na to nie czeka.
 
 use anyhow::Result;
-use baza::{Osoba, Pytanie, SprawaWBazie};
+use baza::{Osoba, Pytanie, SprawaWBazie, StanPytania};
 use wspolne::{
     MINUTA_MS, Nr,
     okno::{Karta, Kierunek, PrzyciskKarty, Ruch, Tempo, TypSprawy, Wynik, ZKarty},
@@ -12,7 +12,7 @@ use wspolne::{
 use crate::{
     kontekst::Kontekst,
     pamiec::{NaEkranie, nazwa_folderu, nowe_id},
-    skutek::{Budzik, Skutek},
+    skutek::Budzik,
     teksty,
     watek::Watek,
 };
@@ -37,11 +37,7 @@ fn karta(o: &Osoba, od: String, pod: &str, tekst: &str) -> Karta {
         od,
         pod: pod.to_owned(),
         tekst: teksty::skroc(tekst, ZNAKOW),
-        stan: String::new(),
-        przyciski: vec![],
-        rozmowy: vec![],
-        rozmowa: None,
-        jeszcze: 0,
+        ..Default::default()
     }
 }
 
@@ -64,7 +60,7 @@ pub fn karta_do(o: &Osoba, t: &Tresc) -> Option<Karta> {
 }
 
 /// Napisy na przyciskach sprawy: „tak” i „nie”.
-pub fn napisy(t: TypSprawy) -> (&'static str, &'static str) {
+fn napisy(t: TypSprawy) -> (&'static str, &'static str) {
     match t {
         TypSprawy::Pytanie | TypSprawy::Odpowiedz => ("Oddaj Claude'owi", "Odrzuć"),
         TypSprawy::Plik => ("Odbierz", "Odrzuć"),
@@ -77,7 +73,7 @@ pub fn napisy(t: TypSprawy) -> (&'static str, &'static str) {
     }
 }
 
-fn przyciski(t: TypSprawy, sprawa: i64) -> Vec<PrzyciskKarty> {
+pub fn przyciski(t: TypSprawy, sprawa: i64) -> Vec<PrzyciskKarty> {
     let (tak, nie) = napisy(t);
     let mut p = vec![przycisk(tak, ZKarty::Tak { sprawa })];
     if t == TypSprawy::Pytanie {
@@ -123,13 +119,23 @@ impl Kontekst<'_> {
         }
         let mut k = karta(o, o.imie.clone(), "pytanie od Claude'a", &p.tekst);
         if let Some(f) = &p.folder {
-            k.stan = format!("Czyta folder {}", nazwa_folderu(f));
+            k.stan = if p.stan == StanPytania::Zalaczniki {
+                "Czeka na załączniki".into()
+            } else if self.pam.przebieg.as_ref().is_some_and(|x| x.pytanie != p.id) {
+                "Czeka na swoją kolej".into()
+            } else {
+                format!("Czyta folder {}", nazwa_folderu(f))
+            };
             k.przyciski = vec![przycisk("Zatrzymaj", ZKarty::Zatrzymaj { nr: p.nr })];
         }
         Ok(k)
     }
 
-    pub fn karta_odpowiedzi(&self, _p: &Pytanie, o: &Osoba, tekst: &str, autor: Autor, sprawa: Option<i64>) -> Karta {
+    fn karta_zatrzymania(&self, nr: &Nr) -> Result<Option<Karta>> {
+        self.dla_claude(nr)?.first().map(|p| self.karta_pytania(p, &self.osoba(p.osoba)?, None)).transpose()
+    }
+
+    pub fn karta_odpowiedzi(&self, o: &Osoba, tekst: &str, autor: Autor, sprawa: Option<i64>) -> Karta {
         let z_bazy = sprawa.and_then(|id| self.w.sprawa(id).ok().flatten()).and_then(|s| self.karta_sprawy(&s).ok());
         z_bazy.unwrap_or_else(|| karta(o, o.imie.clone(), od_kogo(autor), tekst))
     }
@@ -162,8 +168,12 @@ impl Watek {
             ZKarty::Zatrzymaj { nr } => Some(nr),
             _ => None,
         });
+        // Następne pytanie wejdzie na ekran, gdy przyjdzie jego kolej. Teraz zabrałoby człowiekowi „Zatrzymaj” poprzedniego.
+        if pytanie.is_some() && self.pam.karta.as_ref().is_some_and(|k| k.pytanie.is_some()) {
+            return;
+        }
         // Mrugnięcie nie pokazuje karty, a tę człowiek musi zobaczyć
-        let tempo = if sprawa.is_some() && tempo == Tempo::Mrugniecie { Tempo::Zwykle } else { tempo };
+        let tempo = if (sprawa.is_some() || pytanie.is_some()) && tempo == Tempo::Mrugniecie { Tempo::Zwykle } else { tempo };
         let za_ms = match (kierunek, przeciecie) {
             (Kierunek::Do, _) => PRZECIECIE_MS,
             (Kierunek::Od, None) => 0,
@@ -197,6 +207,17 @@ impl Watek {
         }
     }
 
+    /// Claude bierze się za pytanie, którego karty nie widać: przyszło, gdy leżała inna, albo zdążyło się schować.
+    pub(crate) fn pokaz_pytanie(&mut self, nr: Nr) {
+        if self.zajeta_karta() || self.pam.karta.as_ref().is_some_and(|k| k.pytanie == Some(nr)) {
+            return;
+        }
+        if let Some(karta) = self.odczyt(|k| k.karta_zatrzymania(&nr)).flatten() {
+            self.na_ekran(karta.clone(), None, Some(nr));
+            self.wyslij_ruch(Ruch::Podmien { karta });
+        }
+    }
+
     pub(crate) fn na_ekran(&mut self, karta: Karta, sprawa: Option<i64>, pytanie: Option<Nr>) {
         let numer = nowe_id();
         self.pam.karta = Some(NaEkranie { numer, karta, sprawa, pytanie, trzymana: false });
@@ -222,21 +243,53 @@ impl Watek {
 
     /// Po każdym zdarzeniu: sprawa z ekranu mogła zniknąć, bo załatwiło ją okno albo druga osoba.
     pub(crate) fn odswiez_karte(&mut self) {
-        let Some(id) = self.pam.karta.as_ref().and_then(|k| k.sprawa) else { return };
-        let jest = if id < 0 {
-            self.pam.pukania.iter().any(|p| p.id == id && !p.odprawione)
-        } else {
-            self.baza.widok().sprawa(id).ok().flatten().is_some()
+        let Some(k) = &self.pam.karta else { return };
+        let (sprawa, pytanie) = (k.sprawa, k.pytanie);
+        let jest = match (sprawa, pytanie) {
+            (Some(id), _) if id < 0 => self.pam.pukania.iter().any(|p| p.id == id && !p.odprawione),
+            (Some(id), _) => self.baza.widok().sprawa(id).ok().flatten().is_some(),
+            (None, Some(nr)) => self.przerysuj_pytanie(nr),
+            (None, None) => true,
         };
         if jest {
             return;
         }
         self.pam.karta = None;
+        if sprawa.is_none() {
+            return self.wyslij_ruch(Ruch::Schowaj); // skończył Claude, a człowiek niczego nie załatwił, więc nie pokazujemy mu następnej
+        }
+        // Pukanie czeka tylko minutę, a sprawy z bazy dowolnie długo
+        let puka = self.pam.pukania.iter().filter(|p| !p.odprawione).find_map(|p| Some((p.id, p.kto.as_ref()?.1.clone())));
+        if let Some((id, kod)) = puka {
+            return self.pokaz_pukanie(id, kod);
+        }
         // Następna czekająca sprawa wchodzi na to samo miejsce, najstarsza pierwsza
         match self.baza.widok().sprawy().unwrap_or_default().last().map(|s| s.id) {
             Some(nastepna) => self.pokaz_sprawe(nastepna),
-            None => self.wyslij_ruch(Ruch::Schowaj),
+            None => self.po_sprawie(),
         }
+    }
+
+    /// Karta sprawy zeszła i nie ma następnej. Jeżeli Claude właśnie odpowiada, na jej miejsce wchodzi „Zatrzymaj”.
+    fn po_sprawie(&mut self) {
+        let czyta = self.pam.przebieg.as_ref().and_then(|p| self.baza.widok().pytanie_id(p.pytanie).ok().flatten());
+        if let Some(p) = czyta {
+            self.pokaz_pytanie(p.nr);
+        }
+        if self.pam.karta.is_none() {
+            self.wyslij_ruch(Ruch::Schowaj);
+        }
+    }
+
+    /// Karta z „Zatrzymaj” mówi, na co pytanie czeka teraz. `false`: nie ma już czego zatrzymywać.
+    fn przerysuj_pytanie(&mut self, nr: Nr) -> bool {
+        let Some(nowa) = self.odczyt(|k| k.karta_zatrzymania(&nr)) else { return true };
+        let (Some(nowa), Some(k)) = (nowa, &mut self.pam.karta) else { return false };
+        if k.karta != nowa {
+            k.karta = nowa.clone();
+            self.wyslij_ruch(Ruch::Podmien { karta: nowa });
+        }
+        true
     }
 
     pub(crate) fn schowaj_karte(&mut self, numer: u64) {
@@ -246,25 +299,21 @@ impl Watek {
     }
 
     pub(crate) fn zabierz_karte(&mut self) {
-        if self.pam.karta.take().is_some() {
-            self.wyslij_ruch(Ruch::Schowaj);
+        match self.pam.karta.take() {
+            Some(k) if k.sprawa.is_some() => self.po_sprawie(),
+            Some(_) => self.wyslij_ruch(Ruch::Schowaj),
+            None => {}
         }
     }
 
     pub(crate) fn trzymaj_karte(&mut self, tak: bool) {
         if let Some(k) = &mut self.pam.karta {
             k.trzymana = tak;
-            let b = Budzik::Karta(k.numer);
             if !tak {
-                self.wykonaj(Skutek::Budzik(self.konfig.czasy.karta, b));
+                k.numer = nowe_id(); // poprzedni budzik liczył czas sprzed najechania myszką
+                let b = Budzik::Karta(k.numer);
+                self.nastaw(self.konfig.czasy.karta, b);
             }
-        }
-    }
-
-    /// Ograniczony Claude skończył, więc na jego karcie nie ma już czego zatrzymywać.
-    pub(crate) fn koniec_karty_pytania(&mut self, nr: &Nr) {
-        if self.pam.karta.as_ref().is_some_and(|k| k.pytanie == Some(*nr)) {
-            self.zabierz_karte();
         }
     }
 

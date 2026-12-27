@@ -59,6 +59,9 @@ pub struct Osoba {
     /// Rośnie, gdy dochodzi nowe połączenie. Czekający list idzie nim od razu.
     pub nowe_lacze: watch::Sender<u64>,
     pub miejsca: Semaphore,
+    /// Kiedy zapas listów tej osoby znów będzie pełny, liczone jak [`Wezel::teraz`]. Czekający trzyma blokadę, więc
+    /// listy wchodzą po kolei, a porzucony niczego nie zabiera.
+    zapas_listow: tokio::sync::Mutex<Duration>,
     pub miejsca_plikow: Arc<Semaphore>,
     /// Budzi opiekuna przed czasem.
     pub budzik: Notify,
@@ -81,6 +84,14 @@ struct Stan {
     tor_zapas: TorStan,
     zgloszony: StanLacza,
     zgloszony_kiedy: Instant,
+    /// Kiedy trwające połączenie ostatnio zgłosiło, że zaczęło albo przestało iść wprost.
+    wprost_kiedy: Option<Instant>,
+    /// Punkty, o których silnik jeszcze nie wie, a niżej to, co już wie o reszcie. Oddaje mu to [`Osoba::zglos_zmiany`].
+    nowe_punkty: (Option<PunktZnany>, Option<PunktZnany>),
+    zgloszony_przekaznik: Option<RelayUrl>,
+    adres_kiedy: Option<Instant>,
+    zgloszona_przeszkoda: Option<Przeszkoda>,
+    przeszkoda_kiedy: Option<Instant>,
     ostatni_takt: Instant,
     ostatnia_pora: Instant,
     ostatnie_przenosiny: Option<Instant>,
@@ -148,6 +159,8 @@ impl Osoba {
     pub fn nowa(wezel: &Arc<Wezel>, z: &Znajomy) -> Arc<Self> {
         let decyduje = wezel.ja.bajty() < z.klucz.bajty();
         let teraz = Instant::now();
+        // Ten adres kiedyś przyszedł z sieci, a dopiero potem trafił do bazy.
+        let przekaznik = z.przekaznik.as_deref().and_then(|u| przekazniki::od_znajomego(u, &wezel.lista));
         let o = Arc::new(Self {
             klucz: z.klucz,
             wezel: wezel.clone(),
@@ -155,14 +168,14 @@ impl Osoba {
             zadania: TaskTracker::new(),
             nowe_lacze: watch::Sender::new(0),
             miejsca: Semaphore::new(LISTOW_NARAZ),
+            zapas_listow: Default::default(),
             miejsca_plikow: Arc::new(Semaphore::new(transport::PLIKOW_NARAZ)),
             budzik: Notify::new(),
             stan: Mutex::new(Stan {
                 zamknieta: false,
                 dom: z.dom,
                 drzwi: z.drzwi,
-                // Ten adres kiedyś przyszedł z sieci, a dopiero potem trafił do bazy.
-                przekaznik: z.przekaznik.as_deref().and_then(|u| przekazniki::od_znajomego(u, wezel.petla)),
+                przekaznik: przekaznik.clone(),
                 przekaznik_nr: 0,
                 czasy: HashMap::new(),
                 przeszkoda: None,
@@ -173,6 +186,12 @@ impl Osoba {
                 tor_zapas: TorStan::nowy(decyduje),
                 zgloszony: StanLacza::Poza,
                 zgloszony_kiedy: teraz,
+                wprost_kiedy: None,
+                nowe_punkty: (None, None),
+                zgloszony_przekaznik: przekaznik,
+                adres_kiedy: None,
+                zgloszona_przeszkoda: None,
+                przeszkoda_kiedy: None,
                 ostatni_takt: teraz,
                 ostatnia_pora: teraz,
                 ostatnie_przenosiny: None,
@@ -191,7 +210,8 @@ impl Osoba {
         let mut stan = self.stan();
         self.punkty(&mut stan, z.dom, z.drzwi);
         if stan.przekaznik.is_none() {
-            stan.przekaznik = z.przekaznik.as_deref().and_then(|u| przekazniki::od_znajomego(u, self.wezel.petla));
+            stan.przekaznik = z.przekaznik.as_deref().and_then(|u| przekazniki::od_znajomego(u, &self.wezel.lista));
+            stan.zgloszony_przekaznik = stan.przekaznik.clone();
         }
     }
 
@@ -229,15 +249,11 @@ impl Osoba {
             return None;
         }
         let (dom, drzwi) = self.punkty(&mut stan, (&w.dom).into(), (&w.drzwi).into());
-        let url = w.przekaznik.as_deref().and_then(|u| przekazniki::od_znajomego(u, self.wezel.petla));
-        let nowy_przekaznik = url.is_some() && url != stan.przekaznik;
-        if nowy_przekaznik {
-            stan.przekaznik = url;
+        stan.nowe_punkty = (dom.or(stan.nowe_punkty.0), drzwi.or(stan.nowe_punkty.1));
+        if let Some(url) = w.przekaznik.as_deref().and_then(|u| przekazniki::od_znajomego(u, &self.wezel.lista)) {
+            stan.przekaznik = Some(url);
         }
-        if dom.is_some() || drzwi.is_some() || nowy_przekaznik {
-            let przekaznik = stan.przekaznik.as_ref().filter(|_| nowy_przekaznik).map(|u| u.to_string());
-            self.wezel.zglos(ZdarzenieSieci::Adres { kto: self.klucz, dom, drzwi, przekaznik });
-        }
+        self.zglos_zmiany(&mut stan, false);
         pokretlo.ustaw(stan.predkosc);
         transport::odkrec(p);
         let mut l = Lacze {
@@ -254,7 +270,7 @@ impl Osoba {
         l.zegar_ms = w.roznica_zegarow(l.obieg());
         let l = Arc::new(l);
         self.zrob_miejsce(&mut stan, tor);
-        stan.czasy = przekazniki::czasy_od_znajomego(w.czasy, self.wezel.petla);
+        stan.czasy = przekazniki::czasy_od_znajomego(w.czasy, &self.wezel.lista);
         let cechy = Cechy { uruchomienie: l.uruchomienie, wprost: l.wprost().is_some(), proba: l.proba };
         let wpis = Wpis {
             l: l.clone(),
@@ -357,24 +373,16 @@ impl Osoba {
             }
             Sterowanie::Przekaznik { kolejny, url, czasy } if kolejny > stan.przekaznik_nr => {
                 stan.przekaznik_nr = kolejny;
-                stan.czasy = przekazniki::czasy_od_znajomego(czasy, self.wezel.petla);
-                let url = przekazniki::od_znajomego(&url, self.wezel.petla);
-                if url.is_some() && url != stan.przekaznik {
-                    let przekaznik = url.as_ref().map(|u| u.to_string());
-                    stan.przekaznik = url;
-                    self.wezel.zglos(ZdarzenieSieci::Adres { kto: self.klucz, dom: None, drzwi: None, przekaznik });
+                stan.czasy = przekazniki::czasy_od_znajomego(czasy, &self.wezel.lista);
+                if let Some(url) = przekazniki::od_znajomego(&url, &self.wezel.lista) {
+                    stan.przekaznik = Some(url);
+                    self.zglos_zmiany(&mut stan, false);
                 }
                 self.wezel.przekazniki_od_nowa.notify_one();
             }
             Sterowanie::Przeszkoda { kolejny, jaka } if kolejny > stan.przeszkoda_nr => {
-                stan.przeszkoda_nr = kolejny;
-                if std::mem::replace(&mut stan.przeszkoda, jaka) != jaka {
-                    self.wezel.zglos(ZdarzenieSieci::Przeszkoda { kto: Some(self.klucz), co: jaka });
-                    if jaka.is_none() {
-                        drop(stan);
-                        self.gesto();
-                    }
-                }
+                (stan.przeszkoda_nr, stan.przeszkoda) = (kolejny, jaka);
+                self.zglos_zmiany(&mut stan, false);
             }
             Sterowanie::Przekaznik { .. } | Sterowanie::Przeszkoda { .. } | Sterowanie::Puls | Sterowanie::Nieznane => {}
         }
@@ -420,13 +428,45 @@ impl Osoba {
 
     /// Sieć się zmieniła: dzwoń od nowa gęsto.
     pub fn gesto(&self) {
+        self.dzwon_od_nowa(&mut self.stan());
+    }
+
+    fn dzwon_od_nowa(&self, stan: &mut Stan) {
         let teraz = self.wezel.teraz();
-        let mut stan = self.stan();
         for tor in [Tor::Dom, Tor::Zapas] {
             stan.tor(tor).rytm.od_nowa(teraz);
         }
-        drop(stan);
         self.budzik.notify_one();
+    }
+
+    /// Znajomy może przysłać tysiące zmian na sekundę, a jedyny wątek silnika każdy adres zapisuje na dysk. Pierwsza po
+    /// ciszy idzie od razu, a z następnych tylko ostatnia, gdy przyjdzie pora: pilnuje jej też takt opiekuna.
+    fn zglos_zmiany(&self, stan: &mut Stan, nie_czekaj: bool) {
+        let pora = |ostatnio: Option<Instant>| nie_czekaj || ostatnio.is_none_or(|o| o.elapsed() >= self.wezel.czasy.zmiany_co);
+        let nowy = stan.przekaznik.as_ref().filter(|_| stan.przekaznik != stan.zgloszony_przekaznik).map(|u| u.to_string());
+        if (nowy.is_some() || stan.nowe_punkty != (None, None)) && pora(stan.adres_kiedy) {
+            (stan.adres_kiedy, stan.zgloszony_przekaznik) = (Some(Instant::now()), stan.przekaznik.clone());
+            let (dom, drzwi) = std::mem::take(&mut stan.nowe_punkty);
+            self.wezel.zglos(ZdarzenieSieci::Adres { kto: self.klucz, dom, drzwi, przekaznik: nowy });
+        }
+        if stan.przeszkoda != stan.zgloszona_przeszkoda && pora(stan.przeszkoda_kiedy) {
+            (stan.przeszkoda_kiedy, stan.zgloszona_przeszkoda) = (Some(Instant::now()), stan.przeszkoda);
+            self.wezel.zglos(ZdarzenieSieci::Przeszkoda { kto: Some(self.klucz), co: stan.przeszkoda });
+            if stan.przeszkoda.is_none() {
+                self.dzwon_od_nowa(stan);
+            }
+        }
+    }
+
+    /// Czeka, aż ta osoba może oddać następny list. Należy do osoby, więc nowe połączenie nie daje nowego zapasu.
+    pub async fn miejsce_na_list(&self) {
+        let c = &self.wezel.czasy;
+        let mut pelny = self.zapas_listow.lock().await;
+        let czekaj = pelny.saturating_sub(self.wezel.teraz()).saturating_sub(c.list_co * c.listow_od_reki.saturating_sub(1));
+        if !czekaj.is_zero() {
+            tokio::time::sleep(czekaj).await;
+        }
+        *pelny = (*pelny).max(self.wezel.teraz()) + c.list_co;
     }
 
     /// Komputer się obudził. Telefon w toku dzwoni pod starą siecią, a stare połączenia mają chwilę na znak życia.
@@ -474,13 +514,13 @@ impl Osoba {
             stan.zgloszony = StanLacza::Poza;
             self.wezel.zglos(ZdarzenieSieci::Lacznosc { kto: self.klucz, stan: StanLacza::Poza });
         }
-        if stan.przeszkoda.take().is_some() {
-            self.wezel.zglos(ZdarzenieSieci::Przeszkoda { kto: Some(self.klucz), co: None });
-        }
+        stan.przeszkoda = None;
+        self.zglos_zmiany(&mut stan, true);
         self.zadania.close();
     }
 
-    /// Zgłasza zmianę od razu, a samo opóźnienie rzadko i tylko wtedy, gdy zmieniło się wyraźnie.
+    /// Połączenie i zerwanie zgłasza od razu, a samo opóźnienie rzadko i tylko wtedy, gdy zmieniło się wyraźnie. Drogą
+    /// trwającego połączenia znajomy może przeskakiwać bez końca, więc następna zmiana czeka na swoją porę i takt opiekuna.
     fn zglos_stan(&self, stan: &mut Stan, takze_opoznienie: bool) {
         let nowy = match stan.tor_dom.glowne().or(stan.tor_zapas.glowne()) {
             Some(l) => StanLacza::Polaczono {
@@ -494,7 +534,15 @@ impl Osoba {
             (StanLacza::Poza, StanLacza::Poza) => false,
             (StanLacza::Polaczono { wprost: a, ms, zegar_ms }, StanLacza::Polaczono { wprost: b, ms: ms2, zegar_ms: z2 }) => {
                 let wyrazna = ms.abs_diff(ms2) > (ms / 5).max(5) || zegar_ms.abs_diff(z2) > 50;
-                a != b || (takze_opoznienie && wyrazna && stan.zgloszony_kiedy.elapsed() >= self.wezel.czasy.opoznienie_co)
+                if a != b {
+                    let pora = stan.wprost_kiedy.is_none_or(|o| o.elapsed() >= self.wezel.czasy.zmiany_co);
+                    if pora {
+                        stan.wprost_kiedy = Some(Instant::now());
+                    }
+                    pora
+                } else {
+                    takze_opoznienie && wyrazna && stan.zgloszony_kiedy.elapsed() >= self.wezel.czasy.opoznienie_co
+                }
             }
             _ => true,
         };
@@ -518,6 +566,13 @@ impl Osoba {
     #[cfg(test)]
     pub fn glowne(&self, tor: Tor) -> Option<Arc<Lacze>> {
         self.stan().tor(tor).glowne().cloned()
+    }
+
+    /// Przekaźniki tej osoby z pominięciem filtra, bo przekaźnik w próbie stoi na pętli.
+    #[cfg(test)]
+    pub fn udawaj_przekazniki(&self, przekaznik: Option<RelayUrl>, czasy: HashMap<RelayUrl, u32>) {
+        let mut stan = self.stan();
+        (stan.przekaznik, stan.czasy) = (przekaznik, czasy);
     }
 
     #[cfg(test)]

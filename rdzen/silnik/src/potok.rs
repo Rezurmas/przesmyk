@@ -2,7 +2,7 @@
 
 use std::{
     collections::HashSet,
-    path::{Path, PathBuf},
+    path::{Component, Path, PathBuf, Prefix},
     sync::{Arc, Mutex, PoisonError},
     time::Duration,
 };
@@ -157,11 +157,25 @@ async fn co(nazwa: &str, argumenty: serde_json::Value, folder: String) -> Co {
 async fn sciezki(folder: String, pliki: Vec<String>) -> Result<(Vec<PathBuf>, bool), Co> {
     let w = tokio::task::spawn_blocking(move || {
         let folder = PathBuf::from(folder);
-        let baza = folder.canonicalize().ok().filter(|f| !zbyt_szeroki(f));
+        let prawdziwy = folder.canonicalize().ok();
+        // Litera dysku bywa udziałem sieciowym, więc liczy się też prawdziwe miejsce folderu
+        let mut udzialy = vec![udzial(&folder), prawdziwy.as_deref().and_then(udzial)];
+        za_dowiazaniami(&folder, dowiazanie, |p| {
+            udzialy.push(udzial(p));
+            true
+        });
+        let znany = |p: &Path| udzial(p).is_some_and(|u| udzialy.contains(&Some(u)));
+        let baza = prawdziwy.filter(|f| !zbyt_szeroki(f));
         let mut poza = false;
         let mut w = vec![];
         for p in pliki {
             let cel = folder.join(&p);
+            // Samo zajrzenie pod adres w sieci pokazuje obcemu serwerowi, kim jest właściciel, więc odmowa pada wcześniej
+            if !(na_dysku(&cel) || znany(&cel)) || !za_dowiazaniami(&cel, dowiazanie, |p| na_dysku(p) || znany(p) || wolumin(p)) {
+                return Err(Co::Zle(format!(
+                    "Przesmyk nie otwiera ścieżek sieciowych ani urządzeń, także przez dowiązanie: {p}. Plik musi leżeć na dysku tego komputera albo w folderze tej rozmowy."
+                )));
+            }
             let prawdziwy = cel.canonicalize().map_err(|_| Co::Zle(format!("Nie ma takiego pliku ani folderu: {p}.")))?;
             poza |= !baza.as_ref().is_some_and(|b| lezy_w(b, &prawdziwy));
             w.push(prawdziwy);
@@ -169,6 +183,60 @@ async fn sciezki(folder: String, pliki: Vec<String>) -> Result<(Vec<PathBuf>, bo
         Ok((w, poza))
     });
     w.await.unwrap_or_else(|_| Err(Co::Zle("Nie mogę odczytać tych plików.".into())))
+}
+
+fn przedrostek(p: &Path) -> Option<Prefix<'_>> {
+    match p.components().next() {
+        Some(Component::Prefix(x)) => Some(x.kind()),
+        _ => None,
+    }
+}
+
+fn na_dysku(p: &Path) -> bool {
+    matches!(przedrostek(p), Some(Prefix::Disk(_) | Prefix::VerbatimDisk(_)))
+}
+
+/// Dysk podpięty jako folder. Tak zapisuje go Windows w dowiązaniu.
+fn wolumin(p: &Path) -> bool {
+    matches!(przedrostek(p), Some(Prefix::Verbatim(n)) if n.to_string_lossy().to_lowercase().starts_with("volume{"))
+}
+
+/// Cel dowiązania albo złącza. Zwykły plik, folder i plik z OneDrive celu nie mają.
+fn dowiazanie(p: &Path) -> Option<PathBuf> {
+    std::fs::read_link(p).ok()
+}
+
+/// Idzie po ścieżce człon po członie i pyta o każdy cel, zanim cokolwiek pod nim otworzy. Fałsz: na któryś nie ma zgody.
+fn za_dowiazaniami(p: &Path, czytaj: impl Fn(&Path) -> Option<PathBuf>, mut wolno: impl FnMut(&Path) -> bool) -> bool {
+    let bez_kropek = |p: PathBuf| std::path::absolute(&p).unwrap_or(p);
+    let mut p = bez_kropek(p.into());
+    // Windows przechodzi najwyżej 63 dowiązania, więc dłuższej drogi i tak nikt nie otworzy
+    for _ in 0..64 {
+        let (mut tu, mut dalej) = (PathBuf::new(), p.components());
+        let cel = loop {
+            let Some(c) = dalej.next() else { return true };
+            tu.push(c);
+            if matches!(c, Component::Normal(_))
+                && let Some(cel) = czytaj(&tu)
+            {
+                tu.pop();
+                break tu.join(cel);
+            }
+        };
+        if !wolno(&cel) {
+            return false;
+        }
+        p = bez_kropek(cel.join(dalej.as_path()));
+    }
+    true
+}
+
+/// Serwer i udział z samego zapisu ścieżki sieciowej, małymi literami.
+fn udzial(p: &Path) -> Option<(String, String)> {
+    match przedrostek(p)? {
+        Prefix::UNC(s, u) | Prefix::VerbatimUNC(s, u) => Some((s.to_string_lossy().to_lowercase(), u.to_string_lossy().to_lowercase())),
+        _ => None,
+    }
 }
 
 /// Cały dysk albo cały folder użytkownika to nie projekt. Leży w nim wszystko, więc o każdy plik pytamy.
@@ -200,6 +268,98 @@ mod testy {
         assert_eq!(poza(&d.join("obok.txt").display().to_string()).await, Some(true));
         assert_eq!(poza("nie-ma.txt").await, None);
         assert!(zbyt_szeroki(Path::new(r"C:\")));
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    /// Samo otwarcie takiej ścieżki pokazałoby obcemu serwerowi nazwę konta, więc odmowa musi paść przed dotknięciem dysku.
+    #[tokio::test]
+    async fn sciezki_sieciowe_i_urzadzen_odpadaja_po_zapisie() {
+        let odmowa = |f: &str, p: &str| {
+            let (f, p) = (f.to_owned(), p.to_owned());
+            async move {
+                match sciezki(f, vec![p]).await {
+                    Err(Co::Zle(t)) => t,
+                    _ => String::new(),
+                }
+            }
+        };
+        let d = std::env::temp_dir().display().to_string();
+        for p in [
+            r"\\127.0.0.1\nie-ma\a.txt",
+            "//127.0.0.1/nie-ma/a.txt",
+            r"\/127.0.0.1/nie-ma\a.txt",
+            r"\\?\UNC\127.0.0.1\nie-ma\a.txt",
+            "//?/UNC/127.0.0.1/nie-ma/a.txt",
+            r"\\.\UNC\127.0.0.1\nie-ma\a.txt",
+            r"\\?\GLOBALROOT\Device\nie-ma",
+            r"\\.\pipe\przesmyk-nie-ma",
+        ] {
+            assert!(odmowa(&d, p).await.contains("sieciow"), "{p}");
+        }
+        assert!(odmowa("", r"\??\UNC\127.0.0.1\nie-ma\a.txt").await.contains("sieciow"), "bez folderu rozmowy ta ścieżka też wychodzi do sieci");
+        let udzial = r"\\127.0.0.1\nie-ma\projekt";
+        for p in ["a.txt", r"\\127.0.0.1\NIE-MA\a.txt", r"\\?\UNC\127.0.0.1\nie-ma\a.txt"] {
+            assert!(odmowa(udzial, p).await.contains("Nie ma takiego"), "projekt leży na tym udziale: {p}");
+        }
+        assert!(odmowa(udzial, r"\\127.0.0.1\inny\a.txt").await.contains("sieciow"));
+        let ja = std::env::current_exe().unwrap().canonicalize().unwrap().display().to_string();
+        assert!(ja.starts_with(r"\\?\") && sciezki(d, vec![ja]).await.is_ok());
+    }
+
+    /// Dowiązania symbolicznego nie założy się tu bez uprawnień, więc cele są zmyślone. Złącze jest prawdziwe.
+    #[tokio::test]
+    async fn dowiazanie_do_sieci_odpada_przed_otwarciem() {
+        let cele = [
+            (r"C:\p\siec", r"\\obcy\u"),
+            (r"C:\p\urzadzenie", r"\\.\pipe\x"),
+            (r"C:\p\lancuch", r"..\q\dalej"),
+            (r"C:\q\dalej", r"D:\siec"),
+            (r"D:\siec", r"\\?\UNC\obcy\u"),
+            (r"C:\p\swoj", r"\\nasz\projekt\a"),
+            (r"\\nasz\projekt\a\wyjscie", r"\\obcy\u"),
+            (r"C:\p\zwykle", r"D:\dane"),
+            (r"C:\p\od-korzenia", r"\q"),
+            (r"C:\p\dysk", r"\\?\Volume{0a}\"),
+            (r"C:\p\petla", "petla"),
+        ];
+        let otwarte = Mutex::new(vec![]);
+        let wolno = |p: &str| {
+            let czytaj = |p: &Path| {
+                otwarte.lock().unwrap().push(p.to_owned());
+                cele.iter().find(|(skad, _)| Path::new(skad) == p).map(|(_, cel)| cel.into())
+            };
+            let nasz = |p: &Path| udzial(p).is_some_and(|u| u == ("nasz".into(), "projekt".into()));
+            za_dowiazaniami(Path::new(p), czytaj, |p| na_dysku(p) || nasz(p) || wolumin(p))
+        };
+        for p in [r"siec", r"siec\a.txt", r"SIEC\..\siec", r"urzadzenie", r"lancuch\a.txt", r"swoj\wyjscie\a.txt", r"od-korzenia\dalej\a.txt"] {
+            assert!(!wolno(&format!(r"C:\p\{p}")), "{p}");
+        }
+        assert!(otwarte.lock().unwrap().iter().all(|p| udzial(p).is_none_or(|u| u.0 == "nasz")), "sprawdzanie samo weszło w sieć");
+        for p in [r"a.txt", r"siec\..\a.txt", r"swoj\a.txt", r"zwykle\a.txt", r"od-korzenia\a.txt", r"dysk\a.txt", r"petla"] {
+            assert!(wolno(&format!(r"C:\p\{p}")), "{p}");
+        }
+
+        let d = std::env::temp_dir().join(format!("przesmyk-potok-{}", wspolne::Nr::losowy()));
+        std::fs::create_dir_all(d.join("projekt/w środku")).unwrap();
+        std::fs::create_dir_all(d.join("obok")).unwrap();
+        for f in ["projekt/w środku/a.txt", "obok/b.txt"] {
+            std::fs::write(d.join(f), "a").unwrap();
+        }
+        let w = |p: &str| d.join(p.replace('/', "\\"));
+        let zlacze = |z: &str, cel: &Path| std::process::Command::new("cmd").args(["/c", "mklink", "/J"]).arg(w(z)).arg(cel).output().unwrap().status.success();
+        for (z, cel) in [("projekt/blisko", "projekt/w środku"), ("projekt/daleko", "obok"), ("skrot", "projekt")] {
+            assert!(zlacze(z, &w(cel)));
+            assert_eq!(dowiazanie(&w(z)).as_deref(), Some(&*w(cel)));
+        }
+        for f in ["projekt", "skrot"] {
+            let poza = async |p: &str| sciezki(d.join(f).display().to_string(), vec![p.to_owned()]).await.map(|x| x.1).ok();
+            assert_eq!((poza("blisko/a.txt").await, poza("daleko/b.txt").await), (Some(false), Some(true)), "{f}");
+        }
+        // Jedyny cel spoza zwykłych dysków, na jaki Windows zakłada złącze każdemu
+        let urzadzenie = |n: i32| zlacze("projekt/urzadzenie", Path::new(&format!(r"\\?\GLOBALROOT\Device\HarddiskVolume{n}\nie-ma")));
+        assert!((1..=30).any(urzadzenie));
+        let Err(Co::Zle(t)) = sciezki(w("projekt").display().to_string(), vec!["urzadzenie/a.txt".into()]).await else { panic!() };
+        assert!(t.contains("sieciow"), "{t}");
         std::fs::remove_dir_all(d).unwrap();
     }
 

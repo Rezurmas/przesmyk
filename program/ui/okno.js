@@ -200,7 +200,10 @@
       <footer><span>Przesmyk ${S.program}</span></footer>`; },
   };
   // To samo imię na innym komputerze: zgody są przywiązane do klucza, więc nie przechodzą same
-  const taSama = (t) => S.ludzie.find((o) => o.imie.toLowerCase() === t.toLowerCase() && o.kod !== S.laczenie.kod);
+  const taSama = (t) => S.ludzie.find((o) => porownywane(o.imie) === porownywane(t) && o.kod !== S.laczenie.kod);
+  // Dokładnie to, co porównuje silnik (`teksty::imie` i `bez_ogonkow`), bo to on odmawia drugiego takiego imienia. „ł” nie rozkłada się na literę i znak.
+  const OGONKI = { ą: 'a', ć: 'c', ę: 'e', ł: 'l', ń: 'n', ó: 'o', ś: 's', ź: 'z', ż: 'z' };
+  const porownywane = (t) => [...t.replace(/[\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]/g, '').trim().replace(/\s+/g, ' ')].map((z) => z.toLowerCase()).join('').replace(/[ąćęłńóśźż]/g, (z) => OGONKI[z]);
 
   // ---------- rysowanie ----------
   function zrob(n) {

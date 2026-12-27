@@ -95,8 +95,9 @@
 
   const GRA = {
     async list(r) {
-      const od = r.kierunek === 'od', wazna = !lezaca?.zalatwiona && lezaca?.karta.przyciski.some((p) => p.polecenie.sprawa !== undefined);
-      if (wazna && strona !== r.strona) return; // karta z decyzją leży przy drugim brzegu i zostaje tam
+      // Kartę z przyciskami zabiera tylko ważniejsza: decyzji nie zabiera nic, a „Zatrzymaj” ustępuje miejsca decyzji
+      const od = r.kierunek === 'od', wazna = !lezaca?.zalatwiona && lezaca?.karta.przyciski.some((p) => p.polecenie.sprawa !== undefined || !r.karta.przyciski.length);
+      if (wazna && strona !== r.strona) return; // leży przy drugim brzegu i zostaje tam
       const tryb = r.tempo === 'pelne' ? 'pelny' : 'zwykly', bylo = uchylone; if (od) uchylone = false;
       await stan(r.strona, wazna ? null : r.kod); Kartka.znak(r.pieczec);
       if (r.tempo === 'mrugniecie' || wazna) return mrugnij(r, od);
@@ -189,7 +190,11 @@
     if (trwa) return; trwa = true;
     for (;;) {
       while (kolej.length) {
-        const r = kolej.shift(); if (r.co === 'list' && !r.karta.przyciski.length && performance.now() - r.o > 4000) { await GRA.domknij(); continue; }
+        const r = kolej.shift();
+        if (r.co === 'list' && !r.karta.przyciski.length && performance.now() - r.o > 4000) {
+          await GRA.domknij(); if (lezaca?.zalatwiona) await zniknij(); // miała się złożyć w kopertę właśnie tego listu
+          continue;
+        }
         if (plik && r.co !== 'plik') plik.jazda = null;
         try { await GRA[r.co]?.(r); } catch (e) { console.error(e); czysto(); klikalna(null, null, false); }
       }

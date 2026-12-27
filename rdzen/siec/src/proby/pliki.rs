@@ -22,13 +22,8 @@ const MS: fn(u64) -> Duration = Duration::from_millis;
 
 async fn para(opis: Opis) -> (Strona, Strona, Lacze, Przekaznik) {
     let p = Przekaznik::nowy(MS(5)).await;
-    let (ta, tb) = dwoje();
     let l = Lacze::nowe(opis);
-    let urle = [p.url.clone()];
-    let a = strona(&ta, l.a.clone(), &urle, Czasy::default()).await;
-    let b = strona(&tb, l.b.clone(), &urle, Czasy::default()).await;
-    a.siec.osoby(vec![znajomy(&tb, Some(&p.url))]).await;
-    b.siec.osoby(vec![znajomy(&ta, Some(&p.url))]).await;
+    let (_, a, b) = poznani(std::slice::from_ref(&p.url), (l.a.clone(), l.b.clone()), Czasy::default()).await;
     az(S(20), "oba tory", || a.wprost(b.ja) && b.wprost(a.ja) && a.ma_zapas(b.ja) && b.ma_zapas(a.ja)).await;
     az(S(10), "jedno połączenie", || a.osoba(b.ja).expect("osoba").lacza(crate::osoba::Tor::Dom).1.len() == 1).await;
     (a, b, l, p)

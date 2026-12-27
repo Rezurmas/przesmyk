@@ -16,6 +16,10 @@ pub const MAX_WPISOW: usize = 200_000;
 pub const MAX_SPIS: usize = 32 << 20;
 /// Ścieżka wewnątrz paczki, w jednostkach UTF-16.
 const MAX_SCIEZKA: usize = 2000;
+/// Wszystkie ścieżki razem, też w UTF-16. Krótkie nazwy w głębokich folderach rozrosłyby się w pamięci do gigabajta.
+const MAX_RAZEM: usize = 64_000_000;
+/// Tyle numerów wolno razem sprawdzić przy powtórzonych nazwach. Uczciwa paczka potrzebuje mniej więcej jednego na wpis.
+const MAX_OBROTOW: usize = 10 * MAX_WPISOW;
 /// Tyle kawałków mieści się w mapie dla nadawcy. Przy 4 MiB to 64 TB.
 pub const MAX_KAWALKOW: u64 = 1 << 24;
 
@@ -99,6 +103,22 @@ impl Spis {
     /// Bezpieczne ścieżki wewnątrz paczki, po jednej na wpis, albo `None`, gdy uczciwy program by takiego spisu nie zrobił.
     /// Nazwy, które Windows uznałby za tę samą, dostają numer, także różniące się tylko wielkością liter.
     pub fn sciezki(&self) -> Option<Vec<PathBuf>> {
+        self.uloz(nazwy::czysta, MAX_OBROTOW)
+    }
+
+    /// Wersja 0.1.1 ułożyłaby tu coś pod nazwą, której już nie dajemy.
+    pub fn inaczej_niz_0_1_1(&self) -> bool {
+        self.wpisy.iter().any(|w| nazwy::czysta(&w.nazwa) != nazwy::oczyszczona(&w.nazwa))
+    }
+
+    /// Nazwy z wierzchu takie, jakie układała wersja 0.1.1. Potrzebne tylko paczce, w której to ona skończyła zmianę nazw.
+    pub fn wierzch_0_1_1(&self) -> Option<Vec<String>> {
+        let s = self.uloz(nazwy::oczyszczona, MAX_OBROTOW)?;
+        Some(self.wierzch().filter_map(|i| s[i].to_str().map(str::to_owned)).collect())
+    }
+
+    fn uloz(&self, czysta: fn(&str) -> Option<String>, obrotow: usize) -> Option<Vec<PathBuf>> {
+        let (mut obroty, mut razem) = (0, 0);
         let mut sciezki: Vec<(PathBuf, usize)> = Vec::with_capacity(self.wpisy.len());
         let mut zajete: HashMap<(u32, String), u32> = HashMap::with_capacity(self.wpisy.len());
         for (i, w) in self.wpisy.iter().enumerate() {
@@ -107,12 +127,16 @@ impl Spis {
                 r if (r as usize) <= i && self.wpisy[r as usize - 1].bajty.is_none() => sciezki.get(r as usize - 1),
                 _ => return None,
             };
-            let czysta = nazwy::czysta(&w.nazwa)?;
+            let czysta = czysta(&w.nazwa)?;
             // Od miejsca, w którym skończyła się poprzednia taka nazwa, inaczej tysiące jednakowych nazw liczyłyby się godzinami
             let klucz = (w.rodzic, nazwy::zlozona(&czysta));
             let mut k = zajete.get(&klucz).copied().unwrap_or(0);
             let nazwa = loop {
                 k += 1;
+                obroty += 1;
+                if obroty > obrotow {
+                    return None;
+                }
                 let n = nazwy::z_numerem(&czysta, k);
                 let inna = (w.rodzic, nazwy::zlozona(&n));
                 if k == 1 || !zajete.contains_key(&inna) {
@@ -125,7 +149,8 @@ impl Spis {
                 Some((p, d)) => (p.join(&nazwa), d + 1 + nazwa.encode_utf16().count()),
                 None => (PathBuf::from(&nazwa), nazwa.encode_utf16().count()),
             };
-            if dlugosc > MAX_SCIEZKA {
+            razem += dlugosc;
+            if dlugosc > MAX_SCIEZKA || razem > MAX_RAZEM {
                 return None;
             }
             sciezki.push((sciezka, dlugosc));
@@ -264,6 +289,26 @@ pub mod testy {
         let s = sciezki(w).unwrap();
         assert_eq!((s[1].as_str(), s[2].as_str(), s[100_000].as_str()), ("A.txt", "A (3).txt", "A (100001).txt"));
         assert!(t.elapsed().as_secs() < 20, "{:?}", t.elapsed());
+    }
+
+    /// Pary różnia się tylko końcówka, która ucina dopisek z numerem, więc każda szuka wolnego numeru od poczatku.
+    #[test]
+    fn dlugie_prawie_jednakowe_nazwy_maja_granice() {
+        let ulozy = |par: usize| {
+            let wpisy = (0..2 * par).map(|i| wpis(0, &format!("{}{:04}", "a".repeat(251), i / 2), Some(0))).collect();
+            Spis { stemple: String::new(), wpisy }.uloz(nazwy::czysta, 5000).is_some()
+        };
+        assert_eq!((ulozy(50), ulozy(200)), (true, false));
+    }
+
+    #[test]
+    fn suma_dlugosci_sciezek_ma_granice() {
+        let z_plikami = |ile: usize| {
+            let foldery = (0..7).map(|i| wpis(i, &"a".repeat(250), None));
+            foldery.chain((0..ile).map(|i| wpis(7, &i.to_string(), Some(0)))).collect()
+        };
+        assert!(sciezki(z_plikami(1000)).is_some());
+        assert!(sciezki(z_plikami(40_000)).is_none());
     }
 
     #[test]

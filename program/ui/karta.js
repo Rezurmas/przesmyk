@@ -9,8 +9,9 @@
   listen('kartka', ({ payload: { karta, poloz } }) => {
     if (!karta) { lezyOd = 0; trzyma = false; document.body.classList.add('pusta'); return; }
     // Kolejna sprawa może zająć to samo miejsce między kliknięciami dwukliku.
-    const numer = Kartka.sprawa(karta);
-    if (numer !== sprawa) { sprawa = numer; lezyOd = 0; }
+    const numer = Kartka.sprawa(karta) ?? JSON.stringify(karta.przyciski.map((p) => p.polecenie.nr)); // „Zatrzymaj” ma tylko numer pytania
+    // Silnik trzyma jedną kartę, a nieruchoma myszka nie powie mu o następnej
+    if (numer !== sprawa) { sprawa = numer; lezyOd = 0; if (trzyma) wyslij({ co: 'trzymaj', tak: true }); }
     if (karta.rozmowa !== rozmowa) { rozmowa = karta.rozmowa; zmianaOd = performance.now(); }
     Kartka.wypelnij(e, karta, karta.znak); const nowa = !document.body.classList.contains('pusta');
     if (papier) { Kartka.zmierz(); Kartka.znak(karta.znak); Ruch.st.list[0] = Kartka.lezy(innerWidth / 2, karta.znak, { cien: 0 }); Ruch.rysuj(); }

@@ -6,8 +6,8 @@ use bytes::Bytes;
 use tokio::sync::oneshot;
 use wspolne::{
     Klucz, Nr,
-    okno::{Kierunek, Ruch, Tryb},
-    protokol::{List, Odbior, Odmowa, Tresc, UOdbiorcy, Zalacznik},
+    okno::{Kierunek, Ruch, Tryb, nazwa_pliku},
+    protokol::{List, MAX_WYCOFANYCH, Odbior, Odmowa, Tresc, UOdbiorcy, Zalacznik},
 };
 
 use crate::{kontekst::Kontekst, skutek::Skutek};
@@ -65,6 +65,7 @@ impl Kontekst<'_> {
             }
             Tresc::Paczka(_) => {
                 self.w.otwarte_paczki()?.iter().filter(|p| p.osoba == o.id && p.kierunek == Kierunek::Od).count() >= MAX_PACZEK
+                    || self.za_duzo_decyzji(o.id, MAX_PACZEK)?
             }
             _ => false,
         })
@@ -85,9 +86,12 @@ impl Kontekst<'_> {
         if self.w.pytanie(Kierunek::Do, o.id, &nr)?.is_some() {
             return Ok(());
         }
-        self.w.policz_list(o.id, czlowiek, None)?;
+        // Tak samo jak przy odpowiedzi: cudze słowo o człowieku nie zeruje licznika
+        if !czlowiek {
+            self.w.policz_list(o.id, false, None)?;
+        }
         for z in &mut zalaczniki {
-            z.nazwa = crate::teksty::nazwa_pliku(&z.nazwa);
+            z.nazwa = nazwa_pliku(&z.nazwa);
         }
         let sam = o.tryb == Tryb::Sam && o.folder.is_some();
         let mut p = Pytanie {
@@ -180,7 +184,9 @@ impl Kontekst<'_> {
     /// Tych listów już nie będzie. Numery zapamiętujemy, więc spóźniona kopia nie wejdzie jako nowa.
     fn przyszlo_wycofanie(&mut self, o: &Osoba, ktore: &[Nr], wygasly: bool) -> Result<()> {
         for nr in ktore {
-            self.w.nowy_numer(&o.klucz, nr)?;
+            if self.w.nowy_numer(&o.klucz, nr)? {
+                continue; // nic pod tym numerem nie przyszło, a lista bywa długa
+            }
             if let Some(p) = self.w.pytanie(Kierunek::Od, o.id, nr)?.filter(|p| p.stan != StanPytania::Koniec) {
                 let wynik = if wygasly { WynikPytania::Wygaslo } else { WynikPytania::Wycofane };
                 self.zapomnij_cudze(&p, wynik)?;
@@ -255,7 +261,9 @@ impl Kontekst<'_> {
             }
         }
         for (osoba, ktore) in ogloszenia {
-            self.wyslij(osoba, Nr::losowy(), &Tresc::Wycofane { ktore, wygasly: true })?;
+            for czesc in ktore.chunks(MAX_WYCOFANYCH) {
+                self.wyslij(osoba, Nr::losowy(), &Tresc::Wycofane { ktore: czesc.to_vec(), wygasly: true })?;
+            }
         }
         Ok(())
     }

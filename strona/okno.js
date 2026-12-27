@@ -248,11 +248,6 @@ const Okno = (() => {
     el.addEventListener('keydown', (e) => { if (e.key === 'Escape' && menu) zwinMenu(true); });
     document.querySelectorAll('[data-okno]').forEach((b) => b.addEventListener('click', () => pokaz(el.classList.contains('schowane'))));
     od(); pokaz(true); setInterval(tyk, 500);
-    // Po podmianie strony na nowszą wersję okno wraca tam, gdzie było
-    const hot = window.claude && window.claude.hot; if (!hot) return;
-    const wroc2 = (d) => { if (!d || !d.ludzie || !d.ludzie.every((o) => o.kolejka) || !d.rozmowy) return; ({ w, wpis, osoba, nowy, ludzie, pauza, wspolny, siec, nowi, wtyczka, dokad, rozmowy, czeka, sprawa, odpisuje, powod, zastap } = d); if (w === 'puka') w = 'parowanie'; rysuj(); };
-    if (hot.snapshot) hot.snapshot(() => ({ w, wpis, osoba, nowy, ludzie, pauza, wspolny, siec, nowi, wtyczka, dokad, rozmowy, czeka, sprawa, odpisuje, powod, zastap }));
-    if (hot.ready) hot.ready(wroc2); else wroc2(hot.data);
   }
   return { start, od: (v) => { pisze++; od(v); pokaz(true); }, wpisz, pokaz, wyc, znaki };
 })();

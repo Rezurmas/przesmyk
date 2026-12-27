@@ -136,8 +136,15 @@ impl Widok<'_> {
         Ok(())
     }
 
-    pub fn sciezki_paczki(&self, nr: &Nr, s: &[PathBuf]) -> Result<()> {
-        self.execute("UPDATE paczki SET sciezki = ?2 WHERE nr = ?1", params![nr.0, serde_json::to_string(s)?])?;
+    /// Prawda, gdy po podanej chwili przyszły tu czyjeś pliki. Późniejsze niż teraz zostały po źle ustawionym zegarze.
+    pub fn przyszly_pliki(&self, od: i64, teraz: i64) -> Result<bool> {
+        let mut z = self.prepare_cached("SELECT 1 FROM paczki WHERE kierunek = 0 AND stan = 'gotowa' AND kiedy > ?1 AND kiedy <= ?2")?;
+        Ok(z.exists([od, teraz])?)
+    }
+
+    /// Odebrane pliki są już na miejscu. Od tej chwili liczy się ich czas, bo od zapowiedzi mogło minąć kilka dni.
+    pub fn sciezki_paczki(&self, nr: &Nr, s: &[PathBuf], teraz: i64) -> Result<()> {
+        self.execute("UPDATE paczki SET sciezki = ?2, kiedy = ?3 WHERE nr = ?1", params![nr.0, serde_json::to_string(s)?, teraz])?;
         Ok(())
     }
 }

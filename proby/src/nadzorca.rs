@@ -123,15 +123,15 @@ pub async fn zamknij(mut p: Program) -> Result<()> {
 
 pub async fn pilnuj(listow: u64, ziarno: u64) -> Result<()> {
     println!("listów: {listow}, ziarno: {ziarno}");
+    w_swiecie(async |swiat| proba(swiat, listow, ziarno).await).await
+}
+
+/// Gdy próba się nie uda, folder świata zostaje na dysku, bo tylko bazy i dzienniki mówią dlaczego.
+pub async fn w_swiecie(proba: impl AsyncFnOnce(&Swiat) -> Result<()>) -> Result<()> {
     let swiat = Swiat::nowy().await;
-    let folder = swiat.folder.clone();
-    match proba(&swiat, listow, ziarno).await {
-        Ok(()) => Ok(()),
-        Err(e) => {
-            println!("ŹLE: {e:#}\nbazy i dzienniki zostają w {}", folder.display());
-            std::process::exit(1)
-        }
-    }
+    let Err(e) = proba(&swiat).await else { return Ok(()) };
+    println!("ŹLE: {e:#}\nbazy i dzienniki zostają w {}", swiat.folder.display());
+    std::process::exit(1)
 }
 
 /// Dwa komputery, które już się znają. Oba są wyłączone.

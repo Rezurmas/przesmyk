@@ -148,7 +148,7 @@ begin
   Result := '';
   { Każdy inny kod znaczy, że zainstalowany program jest zepsuty. Wtedy tym bardziej trzeba go podmienić. }
   if Uruchom('--zakoncz', Kod) and (Kod = DZIALA_DALEJ) then
-    Result := 'Przesmyk jeszcze działa i nie dał się zamknąć. Kliknij prawym przyciskiem jego ikonę przy zegarze, wybierz „Zakończ” i uruchom instalator jeszcze raz.';
+    Result := 'Przesmyk jeszcze działa i nie dał się zamknąć. Kliknij prawym przyciskiem jego ikonę przy zegarze, wybierz „Zakończ” i uruchom instalator jeszcze raz. Gdy tej ikony nie ma, miejsce Przesmyku może zajmować program z innego konta Windows. Wtedy najpierw wyloguj tamto konto.';
 end;
 
 { Cicho dane zostają, chyba że ktoś wprost poprosi: /USUNDANE }
@@ -179,7 +179,7 @@ begin
     Parametry := Parametry + ' --razem-z-danymi';
   Udane := Uruchom(Parametry, Kod);
   while Udane and (Kod = DZIALA_DALEJ) do begin
-    if SuppressibleMsgBox('Przesmyk jeszcze działa i nie dał się zamknąć. Kliknij prawym przyciskiem jego ikonę przy zegarze, wybierz „Zakończ” i spróbuj jeszcze raz.', mbError, MB_RETRYCANCEL, IDCANCEL) <> IDRETRY then
+    if SuppressibleMsgBox('Przesmyk jeszcze działa i nie dał się zamknąć. Kliknij prawym przyciskiem jego ikonę przy zegarze, wybierz „Zakończ” i spróbuj jeszcze raz. Gdy tej ikony nie ma, miejsce Przesmyku może zajmować program z innego konta Windows. Wtedy najpierw wyloguj tamto konto.', mbError, MB_RETRYCANCEL, IDCANCEL) <> IDRETRY then
       Abort;
     Udane := Uruchom(Parametry, Kod);
   end;
@@ -188,8 +188,8 @@ begin
   if (Kod and WTYCZKA_ZOSTALA) <> 0 then
     SuppressibleMsgBox('Nie udało się odłączyć wtyczki od Claude Code. Wpisz w Claude Code /plugin i usuń „przesmyk”.', mbInformation, MB_OK, IDOK);
   if (Kod and DANE_ZOSTALY) <> 0 then
-    SuppressibleMsgBox('Nie udało się usunąć wszystkich danych Przesmyku. Możesz usunąć ręcznie te foldery:'#13#10#13#10 +
-      ExpandConstant('{commonappdata}\{#Nazwa}') + #13#10 + ExpandConstant('{localappdata}\{#Nazwa}'), mbInformation, MB_OK, IDOK);
+    SuppressibleMsgBox('Nie udało się usunąć wszystkich danych Przesmyku. Możesz usunąć ręcznie te foldery (gwiazdka to dowolny dalszy ciąg nazwy):'#13#10#13#10 +
+      ExpandConstant('{commonappdata}\{#Nazwa}*') + #13#10 + ExpandConstant('{localappdata}\{#Nazwa}'), mbInformation, MB_OK, IDOK);
 end;
 
 procedure CurUninstallStepChanged(Krok: TUninstallStep);
